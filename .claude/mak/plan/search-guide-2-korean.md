@@ -1,0 +1,154 @@
+# P2 한국어 검색 — pg_bigm·PGroonga 이미지, 05장 SQL·가이드, playground 모드 추가
+
+> Target: `docker/postgres/Dockerfile`, `db/init/001_extensions.sql`, `db/chapters/05_korean.sql`, `docs/guide/05-korean.html`, `docs/guide/00-setup.html`, `docs/guide/04-ranking.html`, `web/lib/queries.ts`, `web/app/playground/page.tsx`, `README.md`
+> Related rules: `.claude/mak/plan/search-guide.md` (마스터 — 충돌 시 마스터 우선), `.claude/mak/plan/search-guide-1-basic-fts.md` (P1 — 가이드 형식·playground 구조·테마)
+> Date: 2026-11-27
+> Status: approved
+
+---
+
+## 1. 목적 / 비목표
+
+### 목적
+
+- PostgreSQL 18 이미지에 `pg_bigm`, PGroonga 를 설치한다.
+- 05장에서 한국어 검색의 핵심 문제(조사가 붙은 어절, 2글자 단어)를 FTS `simple` / `pg_trgm` / `pg_bigm` / PGroonga 4방식으로 비교한다.
+- playground 에 `bigm`, `pgroonga` 모드를 추가해 6방식을 화면에서 비교한다.
+
+### 비목표
+
+- 형태소 분석(`textsearch_ko`, mecab-ko-dic, PGroonga TokenMecab) 설치 — 소개만 (apt 패키지 없음, 빌드 복잡)
+- products 대상 한국어 확장 인덱스 실습 (articles 로 충분, products 는 playground 모드에서 Seq Scan 허용)
+- 자동완성·오타 교정·페이지네이션 (P3)
+
+---
+
+## 2. 현재 상태 분석
+
+- `docker/postgres/Dockerfile` 은 `FROM postgres:18-bookworm` 한 줄. `001_extensions.sql` 은 `pg_trgm` 만 생성.
+- 확인 사실 (2026-11-27):
+  - PGDG apt 에 pg_bigm 패키지 없음 → 소스 빌드 필요. 최신 릴리스 `v1.2-20261118` (2026-11-17), 직전 `v1.2-20250903`.
+  - Groonga apt 저장소(`groonga-apt-source-latest-bookworm.deb`)에 `postgresql-18-pgdg-pgroonga` 4.0.6-1 존재.
+  - mecab-ko-dic apt 패키지 없음.
+- 기존 DB 볼륨에는 articles 120 / products 10,000 과 01~04장 인덱스가 있다. init 스크립트는 빈 볼륨에서만 실행된다.
+
+---
+
+## 3. 설계 방향
+
+### 3.1 이미지 빌드
+
+| 옵션 | 설명 | 장점 | 단점 |
+| :--- | :--- | :--- | :--- |
+| **A. 멀티 스테이지** (채택) | builder 스테이지(`postgresql-server-dev-18`, `make`, `gcc`)에서 pg_bigm 컴파일 → 최종 스테이지에 `.so`·`.control`·`.sql` 만 복사. PGroonga 는 최종 스테이지에서 Groonga apt 소스 등록 후 설치 | 최종 이미지에 빌드 도구 없음 | Dockerfile 이 조금 길다 |
+| B. 단일 스테이지 | 빌드 후 도구 purge | 짧다 | 레이어 비대, 정리 누락 위험 |
+
+- pg_bigm 버전은 `ARG PG_BIGM_VERSION=1.2-20261118` 로 고정. 빌드·동작 실패 시 `1.2-20250903` 으로 내리고 기록.
+- 복사 경로는 `pg_config --pkglibdir` / `--sharedir`/extension 기준.
+- `shared_preload_libraries` 는 설정하지 않는다 (두 확장 모두 `CREATE EXTENSION` 만으로 동작). pg_bigm GUC(`pg_bigm.similarity_limit`)는 세션에서 확장 로드 후 `SET` 가능 — 구현 시 확인.
+
+### 3.2 기존 DB 적용
+
+- `docker compose up -d --build db` 로 이미지 교체, 볼륨·데이터 유지.
+- `db/init/001_extensions.sql` 에 `pg_bigm`, `pgroonga` 추가 (새 볼륨용). `05_korean.sql` 첫 부분에도 `CREATE EXTENSION IF NOT EXISTS` (기존 볼륨용).
+
+### 3.3 05장 SQL (`db/chapters/05_korean.sql`)
+
+- 대상: `articles` (title, body).
+- 순서: 확장 확인 → ① FTS `simple` 한계(검색 11 / 검색은 2) → ② `pg_trgm` 과 2글자 단어(`show_trgm('검색')`, 인덱스 사용 여부) → ③ `pg_bigm`(`show_bigm('검색은')`, `LIKE '%검색%'` + `gin_bigm_ops` 인덱스 전후 EXPLAIN, `bigm_similarity`) → ④ PGroonga(`&@~` 연산자, `pgroonga` 인덱스 전후 EXPLAIN, `pgroonga_score`) → ⑤ 4방식 건수·인덱스 크기(`pg_relation_size`) 비교 쿼리.
+- 인덱스 이름: `articles_body_bigm_idx`, `articles_pgroonga_idx` (title·body). `DROP INDEX IF EXISTS` → EXPLAIN(전) → `CREATE INDEX IF NOT EXISTS` + `ANALYZE` → EXPLAIN(후). 2회 연속 실행 가능.
+- articles 120건은 플래너가 Seq Scan 을 고를 수 있으므로, 인덱스 효과 EXPLAIN 은 `SET LOCAL enable_seqscan = off` 를 트랜잭션 안에서 사용해 "인덱스로 처리 가능함"을 보여주고 주석으로 이유를 설명한다.
+
+### 3.4 05장 가이드 (`docs/guide/05-korean.html`)
+
+- P1 가이드 형식(§3.4)·테마(§9.2, `guide.js`) 그대로.
+- 핵심 그림: ① 어절 구조("검색은" = 체언 + 조사, 공백 분리 결과) ② "검색은" 2-gram vs 3-gram 분해 ③ 4방식 처리 비교(조사 처리·2글자 단어·순위·인덱스) ④ PGroonga 동작 개요(Groonga 인덱스 연동) ⑤ 형태소 분석 소개(textsearch_ko, mecab-ko-dic — 설치하지 않는 이유)
+- 실측 수치표(건수·인덱스 크기·실행 시간)와 playground 링크(`mode=bigm|pgroonga`).
+- 연결: `04-ranking.html` 다음 링크 → 05, 05 의 다음 링크 없음(06 예정 문구), `00-setup.html` 확장 지도의 05장 표기·링크 갱신. 홈 목록은 자동 반영.
+
+### 3.5 playground 모드 추가 (`queries.ts`, `playground/page.tsx`)
+
+| mode | 쿼리 핵심 | 정렬 / score |
+| :--- | :--- | :--- |
+| `bigm` | `title LIKE '%' \|\| $1 \|\| '%' OR body LIKE ...` (pg_bigm 인덱스가 LIKE 를 처리), `bigm_similarity($1, title/body)` 표시 | similarity DESC, id |
+| `pgroonga` | `ARRAY[title, body] &@~ $1` (또는 컬럼별 `&@~`), `pgroonga_score(tableoid, ctid)` | score DESC, id |
+
+- `MODES`·`MODE_LABELS`·특징표·추천 검색어·0건 안내·관련 장 링크(05장)에 반영. 비교표는 6행.
+- 추천어 추가: `검색은`(bigm·pgroonga 로 조사 문제 해결 확인) 등 — 실측 후 확정.
+- products 는 한국어 확장 인덱스가 없으므로 Seq Scan — 특징표/해석 문구에 명시.
+- `pgroonga_score` 는 pgroonga 인덱스 사용 시에만 의미 있는 값 — 인덱스 없을 때 0 이 나오면 화면 설명에 명시 (구현 시 확인).
+- 안전 원칙(P1 §3.3) 유지: 사용자 입력은 `$1` 만, READ ONLY 트랜잭션.
+
+### 3.6 오류 처리
+
+- 확장 미설치(이미지 재빌드 전) 상태에서 bigm/pgroonga 모드 실행 → 기존 오류 박스 + "이미지 재빌드 필요 (`docker compose up -d --build db` 후 05장 SQL 실행)" 안내 한 줄.
+
+---
+
+## 4. 변경 범위
+
+### 4.1 수정 파일
+
+| # | 파일 | 변경 | 내용 |
+| :-- | :--- | :--- | :--- |
+| 1 | `docker/postgres/Dockerfile` | modify | 멀티 스테이지 pg_bigm 빌드 + PGroonga apt 설치 |
+| 2 | `db/init/001_extensions.sql` | modify | `pg_bigm`, `pgroonga` 확장 추가 |
+| 3 | `web/lib/queries.ts` | modify | `bigm`, `pgroonga` 모드 |
+| 4 | `web/app/playground/page.tsx` | modify | 특징표·추천어·안내·장 링크 반영, 확장 미설치 안내 |
+| 5 | `docs/guide/00-setup.html` | modify | 확장 지도 05장 링크·설치 상태 갱신 |
+| 6 | `docs/guide/04-ranking.html` | modify | 다음 장 링크 |
+| 7 | `README.md` | modify | 진행 상태, 이미지 재빌드 안내 |
+
+### 4.2 신규 파일
+
+| # | 파일 | 내용 |
+| :-- | :--- | :--- |
+| 1 | `db/chapters/05_korean.sql` | 05장 실습 SQL |
+| 2 | `docs/guide/05-korean.html` | 05장 가이드 |
+
+---
+
+## 5. 검증 계획
+
+### 5.0 Step → verify
+
+| # | Step | verify (성공 기준) | Status |
+| :-- | :--- | :--- | :--- |
+| 1 | 이미지 빌드 | `docker compose up -d --build db` → healthy, `\dx` 에 pg_trgm·pg_bigm·pgroonga, articles 120 / products 10,000 유지, 이미지에 gcc 없음(`which gcc` 실패) | ⬜ todo |
+| 2 | 05장 SQL | `-v ON_ERROR_STOP=1` 2회 연속 성공, 인덱스 생성 후 EXPLAIN 에 `articles_body_bigm_idx`·`articles_pgroonga_idx` 사용, "검색은" 이 bigm·pgroonga 에서 "검색" 포함 글을 찾음 | ⬜ todo |
+| 3 | 가이드 05 + 연결 | ego-browser 로 http·file:// 그림·CSS·라이트/다크·04→05 링크 정상, 00장 확장 지도 갱신, 홈 목록에 05장 | ⬜ todo |
+| 4 | playground 6모드 | `pnpm lint`·`pnpm build` 통과, ego-browser 로 비교표 6행·특징표·추천어(검색은) 동작, bigm·pgroonga 결과·score 표시 | ⬜ todo |
+| 5 | 새 볼륨 재현 | `docker compose down -v` → `up -d --build db` 후 init 에서 확장 3개 생성, 01~05장 SQL 순서대로 성공 | ⬜ todo |
+
+### 5.1 자동 검증
+
+- `web/`: `pnpm lint` → `pnpm build`
+
+### 5.2 회귀 주의
+
+- 01~04장 SQL·playground 기존 4모드 결과 유지
+- 테마 전환·가이드 라우트 동작 유지
+
+---
+
+## 6. 결정 필요 사항
+
+- 없음 (멀티 스테이지, 기존 DB 유지, playground 2모드 추가 — 사용자 승인).
+
+---
+
+## 7. 가정 / 미검증 영역
+
+- **가정**: `pg_bigm v1.2-20261118` 이 PG 18 에서 빌드·동작한다. 실패 시 `v1.2-20250903`.
+- **가정**: `postgresql-18-pgdg-pgroonga` 가 공식 이미지의 PG 18 마이너 버전(18.7)과 호환된다 (apt 의존성 해석으로 확인).
+- **미검증**: `pgroonga_score` 가 Seq Scan 일 때 반환하는 값, `&@~` 의 인덱스 없는 동작.
+- **미검증**: 120건에서 bigm/pgroonga 인덱스를 플래너가 선택하는지 — `enable_seqscan = off` 보조 사용.
+
+---
+
+## 8. 참고
+
+- `.claude/mak/plan/search-guide.md` §3.7 — 확장 적용 시점
+- `.claude/mak/plan/search-guide-1-basic-fts.md` §3.3~3.5, §9 — playground·가이드·테마 구조
+- pg_bigm: https://github.com/pgbigm/pg_bigm
+- PGroonga: https://pgroonga.github.io/ , Groonga apt: https://packages.groonga.org/

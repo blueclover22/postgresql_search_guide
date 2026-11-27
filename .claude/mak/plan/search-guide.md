@@ -102,7 +102,7 @@ P0 뼈대 → P1 기본·FTS(00~04장 + /playground) → P2 한국어(05장) →
 | :--- | :--- | :--- | :--- |
 | P0 | `search-guide-0-skeleton.md` | compose, Postgres, Next.js, DB 연결, 가이드 렌더링, 00장 | 공통 |
 | P1 | `search-guide-1-basic-fts.md` | 샘플 데이터, 01~04장, `/playground` | A, C |
-| P2 | `search-guide-2-korean.md` (진입 시 작성) | 05장, 한국어 확장 이미지 | B |
+| P2 | `search-guide-2-korean.md` | 05장, 한국어 확장 이미지 | B |
 | P3 | `search-guide-3-features.md` (진입 시 작성) | 06장, `/features/*` | D |
 | P4 | `search-guide-4-perf.md` (진입 시 작성) | 07장, 대량 데이터, `/bench` | E |
 
