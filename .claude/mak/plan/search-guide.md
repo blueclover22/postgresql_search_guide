@@ -118,7 +118,7 @@ P0 뼈대 → P1 기본·FTS(00~04장 + /playground) → P2 한국어(05장) →
 | # | Phase | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
 | 1 | P0 뼈대 | `docker compose up -d db` → healthy, `/` 에 PG 18.x·확장 목록 표시, `/guide/00-setup` 렌더링 | ✅ done |
-| 2 | P1 기본·FTS | `/playground` 에서 LIKE / trigram / FTS 방식별 결과 + 실행 SQL + EXPLAIN 표시 | ⬜ todo |
+| 2 | P1 기본·FTS | `/playground` 에서 LIKE / trigram / FTS 방식별 결과 + 실행 SQL + EXPLAIN 표시 | ✅ done |
 | 3 | P2 한국어 | 한국어 샘플에서 확장별 검색 결과 차이 확인 가능 | ⬜ todo |
 | 4 | P3 실무 기능 | 자동완성·오타 교정·패싯·페이지네이션 데모 동작 | ⬜ todo |
 | 5 | P4 성능 | 100만 건 기준 인덱스 전/후 실행 시간 비교 표시 | ⬜ todo |
