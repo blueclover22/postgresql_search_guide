@@ -32,12 +32,17 @@ const MODE_GUIDES: Record<Mode, { file: string; label: string }> = {
   trgm: { file: "02-trgm.html", label: "02장" },
   fts: { file: "03-fts.html", label: "03장" },
   fts_rank: { file: "04-ranking.html", label: "04장" },
+  bigm: { file: "05-korean.html", label: "05장" },
+  pgroonga: { file: "05-korean.html", label: "05장" },
 };
 
 // 추천 검색어. 건수는 샘플 데이터(db/init) 기준으로 확인한 값이다
 const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = [
   { q: "검색", mode: "fts", target: "articles", point: "단어가 정확히 같은 글만 찾는다 — 11건. 바로 아래 \"검색은\" 과 비교해 보자." },
-  { q: "검색은", mode: "fts", target: "articles", point: "조사가 붙으면 다른 단어 — 2건뿐. simple 설정은 조사를 떼지 않는다 (05장에서 해결)." },
+  { q: "검색은", mode: "fts", target: "articles", point: "조사가 붙으면 다른 단어 — 2건뿐. simple 설정은 조사를 떼지 않는다 (05장)." },
+  { q: "검색", mode: "bigm", target: "articles", point: "줄기만 넣는 부분 일치 — 검색은·검색을·검색엔진까지 28건 (FTS 11건, 화면에는 최대 20건). 한국어 조사 문제를 n-gram 으로 푸는 방법." },
+  { q: "검색은", mode: "pgroonga", target: "articles", point: "조사까지 넣으면 PGroonga·pg_bigm 도 2건 — \"검색은\" 이 그대로 있는 글만 찾는다 (n-gram 의 한계). 조사를 떼려면 형태소 분석이 필요하다 (05장)." },
+  { q: "검색 OR 노트북", mode: "pgroonga", target: "articles", point: "&@~ 쿼리 문법의 OR — 34건 중 20건을 pgroonga_score 높은 순으로. EXPLAIN 은 Index Scan using articles_pgroonga_idx." },
   { q: "포스트그래스", mode: "trgm", target: "articles", point: "오타 허용 — \"포스트그레스\" 글까지 3건. 비교표에서 ILIKE 1건, FTS 0건과 비교." },
   { q: "노트북", mode: "fts", target: "articles", point: "노트북 4건 — 다음 \"랩탑\" 과 겹치는 글이 없다." },
   { q: "랩탑", mode: "fts", target: "articles", point: "랩탑 3건 — 뜻이 같아도 다른 단어로 본다 (동의어 사전 없음)." },
@@ -45,9 +50,10 @@ const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = 
   { q: "\"전문 검색\"", mode: "fts_rank", target: "articles", point: "큰따옴표 = 구절 검색: 두 단어가 이 순서로 붙어야 한다 ('전문' <-> '검색'). 이 데이터에서는 따옴표 없이도 1건이라 건수는 같다." },
   { q: "무선 이어폰", mode: "fts_rank", target: "products", point: "두 단어가 모두 있는 상품 17건을 ts_rank 순으로, 찾은 단어는 강조. 인덱스가 있으면 Bitmap Index Scan." },
   { q: "이어펀", mode: "trgm", target: "products", point: "오타로 이어폰 상품을 찾지만 Seq Scan — trgm 인덱스는 name 에만 있어 description 과의 OR 조건은 인덱스를 못 탄다." },
+  { q: "무선 이어폰", mode: "pgroonga", target: "products", point: "상품에는 PGroonga 인덱스가 없어 Seq Scan — 17건을 찾지만 1~2초 걸리고 score 는 모두 0 이다." },
 ];
 
-// 방식 특징표 (01~04장 내용 요약)
+// 방식 특징표 (01~05장 내용 요약)
 const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank: string; index: string; fit: string }> = {
   ilike: {
     how: "'%검색어%' 패턴으로 글자 일부가 들어 있는지 본다. 대소문자 무시.",
@@ -81,6 +87,22 @@ const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank
     index: "GIN (search_vector) 로 후보를 찾고, 점수 계산·정렬은 인덱스로 하지 않는다",
     fit: "검색 결과 화면 — 잘 맞는 글을 위로, 찾은 단어 표시",
   },
+  bigm: {
+    how: "문자열을 2글자 조각(bigram)으로 색인하고, 평범한 LIKE '%검색어%' 를 그 인덱스로 처리한다.",
+    typo: "X — LIKE 라 글자가 그대로 있어야 한다 (bigm_similarity 로 유사도 계산은 가능)",
+    particle: "줄기만 넣으면 부분 일치로 찾는다 ('검색' → 검색은·검색을 28건). 조사까지 넣으면 그 형태만 ('검색은' 2건)",
+    rank: "LIKE 자체는 점수 없음. 여기서는 bigm_similarity(검색어, 제목) 순",
+    index: "GIN (gin_bigm_ops) — articles 의 title·body 에 05장 SQL 이 만든다. products 에는 없어 Seq Scan",
+    fit: "2글자 한국어 단어가 많은 부분 일치 검색 — pg_trgm 인덱스가 거르지 못하는 '%검색%'",
+  },
+  pgroonga: {
+    how: "Groonga 엔진이 2글자 조각(TokenBigram)으로 색인하고, &@~ 가 검색어를 쿼리 문법으로 해석해 찾는다.",
+    typo: "X — 조각이 그대로 이어져 있어야 한다",
+    particle: "pg_bigm 과 같다 — 줄기 부분 일치로 해결, 조사까지 넣으면 그 형태만 ('검색은' 2건)",
+    rank: "pgroonga_score 순 — PGroonga 인덱스로 처리될 때만 값이 있고, 그 외(Seq Scan)는 모두 0",
+    index: "pgroonga — articles 의 ARRAY[title, body] 식 인덱스를 05장 SQL 이 만든다. products 에는 없어 Seq Scan(느림)·score 0",
+    fit: "한국어·다국어 전문 검색, OR·-제외 문법과 점수가 함께 필요한 검색",
+  },
 };
 
 // 대상 소개표의 고정 설명
@@ -89,13 +111,13 @@ const TARGET_INFO: Record<Target, { columnA: string; columnB: string; traits: st
     columnA: "title (제목)",
     columnB: "body (본문)",
     traits: "직접 작성한 한국어 글. 카테고리 IT·여행·요리·건강·경제·생활. 조사가 붙은 형태, 동의어(노트북/랩탑), 영문(PostgreSQL), 오타 표기가 섞여 있다.",
-    point: "방식마다 결과가 어떻게 다른지 본다. 행이 적어 인덱스가 있어도 Seq Scan 이 나오는 것이 정상이다.",
+    point: "방식마다 결과가 어떻게 다른지 본다. 행이 적어 인덱스가 있어도 Seq Scan 이 나오는 것이 정상이다 (PGroonga 인덱스는 예외로 120건에서도 쓰인다).",
   },
   products: {
     columnA: "name (상품명)",
     columnB: "description (설명)",
     traits: "generate_series 로 만든 가상 상품. '무선 이어폰 K-102' 처럼 형용사 + 상품 + 코드 조합이고 설명은 정해진 문장의 조합이다.",
-    point: "행이 많아 인덱스 효과가 보인다. 01~04장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다.",
+    point: "행이 많아 인덱스 효과가 보인다. 01~04장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다. 한국어 확장(pg_bigm·PGroonga) 인덱스는 만들지 않으므로 그 두 방식은 Seq Scan 이다.",
   },
 };
 
@@ -105,7 +127,16 @@ const EMPTY_HINTS: Record<Mode, string> = {
   trgm: "비슷한 조각이 충분히 겹치지 않는다 — 검색어를 조금 더 길게 쓰거나 ILIKE 로 바꿔 보자.",
   fts: "조사가 붙었거나(검색은) 단어 일부만 썼을 수 있다 — ILIKE 나 pg_trgm 으로 바꿔 보거나 조사를 뺀 단어로 검색하자.",
   fts_rank: "조사가 붙었거나(검색은) 단어 일부만 썼을 수 있다 — ILIKE 나 pg_trgm 으로 바꿔 보거나 조사를 뺀 단어로 검색하자.",
+  bigm: "LIKE 라 글자가 그대로 있어야 한다 — 조사를 빼고 줄기만(검색은 → 검색) 넣거나, 오타라면 pg_trgm 으로 바꿔 보자.",
+  pgroonga: "&@~ 는 공백으로 나눈 단어를 모두(AND) 찾는다 — 단어 수를 줄이거나 OR 를 쓰고, 조사를 뺀 줄기로 검색하자. 오타라면 pg_trgm 으로.",
 };
+
+// 확장 미설치(이미지 재빌드 전) 오류인지: pg_bigm·PGroonga 의 함수·연산자가 없다는 오류
+function needsRebuild(mode: Mode, message: string): boolean {
+  return (mode === "bigm" || mode === "pgroonga") && message.includes("does not exist");
+}
+
+const REBUILD_HINT = "이미지 재빌드 필요: docker compose up -d --build db 후 05장 SQL 실행";
 
 const SCAN_PATTERN = /\b(Seq Scan|Index Only Scan|Index Scan|Bitmap Index Scan) (?:using (\S+) )?on (\S+)/g;
 
@@ -140,7 +171,7 @@ function parseTarget(value: string): Target {
   return (TARGETS as readonly string[]).includes(value) ? (value as Target) : "articles";
 }
 
-function ErrorBox({ message }: { message: string }) {
+function ErrorBox({ message, rebuild = false }: { message: string; rebuild?: boolean }) {
   return (
     <div className="rounded border border-red-300 bg-red-50 p-4 text-red-800">
       <p className="font-medium">쿼리를 실행할 수 없습니다.</p>
@@ -149,6 +180,7 @@ function ErrorBox({ message }: { message: string }) {
         Postgres 를 실행한 뒤 새로고침하세요. <code className="font-mono">web/.env.local</code> 의{" "}
         <code className="font-mono">DATABASE_URL</code> 도 확인하세요.
       </p>
+      {rebuild && <p className="mt-2 text-sm font-medium">{REBUILD_HINT} (05장 가이드 참고)</p>}
       <p className="mt-2 font-mono text-xs">{message}</p>
     </div>
   );
@@ -183,7 +215,8 @@ function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target
         검색어
         <input name="q" defaultValue={q} maxLength={MAX_QUERY_LENGTH} className={`${field} w-64`} />
         <span className={`${help} w-64`}>
-          1~{MAX_QUERY_LENGTH}자. FTS 방식은 &quot;구절&quot;, -제외, or(또는) 문법을 쓸 수 있다.
+          1~{MAX_QUERY_LENGTH}자. FTS 방식은 &quot;구절&quot;, -제외, or(또는) 문법을, PGroonga 는 &quot;구절&quot;, -제외,
+          OR(대문자) 문법을 쓸 수 있다.
         </span>
       </label>
       <label className="flex flex-col gap-1 text-sm">
@@ -195,7 +228,7 @@ function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target
             </option>
           ))}
         </select>
-        <span className={`${help} w-56`}>4가지 모두 실행해 비교표에 싣고, 고른 방식만 상세 결과를 보여 준다.</span>
+        <span className={`${help} w-56`}>6가지 모두 실행해 비교표에 싣고, 고른 방식만 상세 결과를 보여 준다.</span>
       </label>
       <label className="flex flex-col gap-1 text-sm">
         대상
@@ -222,6 +255,10 @@ const COLUMN_HELP: Record<Mode, string> = {
   fts: "id 순으로 정렬했다 (FTS 는 일치 여부만 판단하고 점수를 매기지 않는다).",
   fts_rank:
     "headline = ts_headline 이 본문에서 찾은 단어 주변을 잘라 낸 발췌(노란 표시가 찾은 단어). score = ts_rank 점수 — 클수록 잘 맞고, 제목(A)에 나온 단어가 본문(B)보다 높다.",
+  bigm:
+    "score = bigm_similarity(검색어, 제목) — 두 문자열의 2글자 조각이 겹치는 비율(0~1). 문자열 전체끼리 비교하므로 짧은 제목에서만 의미 있는 값이 나온다. 긴 본문과 비교하면 0.03 안팎으로 아주 작아 점수로 쓰지 않았다 — 그래서 본문에만 검색어가 있는 글은 score 가 0 에 가깝고 아래쪽에 온다.",
+  pgroonga:
+    "score = pgroonga_score — Groonga 가 계산한 점수로, 검색어가 많이 나올수록 크다. PGroonga 인덱스(articles_pgroonga_idx, 식 ARRAY[title, body])로 처리될 때만 값이 있고, 인덱스 없이 Seq Scan 으로 찾으면 모두 0 이다 (products 는 인덱스가 없어 항상 0 — 이때 순서는 id 순).",
 };
 
 function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: string; result: SearchResult }) {
@@ -238,6 +275,12 @@ function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: st
       <p className={help}>
         최대 20건 = SQL 끝의 LIMIT 20 — 실제로 일치하는 행이 더 많아도 20건까지만 가져온다. {COLUMN_HELP[mode]}
       </p>
+      {mode === "pgroonga" && result.rows.length > 0 && result.rows.every((row) => row.score === 0) && (
+        <p className="rounded border border-amber-500 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          score 가 모두 0 이다 — 이번 검색은 PGroonga 인덱스를 쓰지 않고 Seq Scan 으로 찾았다 (아래 EXPLAIN 확인). 상품(products)에는
+          PGroonga 인덱스가 없어서 항상 이렇게 되고, 글(articles)이라면 05장 SQL 로 articles_pgroonga_idx 를 만들면 점수가 나온다.
+        </p>
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
@@ -307,7 +350,12 @@ function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: st
             </li>
             <li>
               <strong>Bitmap Index Scan → Bitmap Heap Scan</strong> — 인덱스에서 후보 행 위치를 모두 모은 뒤(비트맵) 테이블을
-              블록 순서대로 읽는다. GIN 인덱스(pg_trgm, FTS)는 이 방식으로 쓰인다. Recheck Cond 는 후보를 다시 확인하는 조건이다.
+              블록 순서대로 읽는다. GIN 인덱스(pg_trgm, FTS, pg_bigm)는 이 방식으로 쓰인다. Recheck Cond 는 후보를 다시 확인하는
+              조건이고, <strong>Rows Removed by Index Recheck</strong> 는 인덱스가 후보로 냈지만 실제로는 맞지 않아 버린 행 수다.
+            </li>
+            <li>
+              <strong>Index Scan using articles_pgroonga_idx</strong> — PGroonga 인덱스는 Bitmap 이 아니라 Index Scan 으로 나온다.
+              Index Cond 의 <code className="font-mono">&amp;@~</code> 를 Groonga 가 처리하고, 이때만 pgroonga_score 가 계산된다.
             </li>
             <li>
               <strong>actual time=시작..끝</strong> — 그 단계에서 첫 행·마지막 행이 나온 시점(ms). <strong>rows</strong> — 실제로
@@ -337,24 +385,27 @@ function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: st
 
 const INDEX_COMMANDS = `docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
 docker compose exec db psql -U search -d search_guide -f /chapters/02_trgm.sql
-docker compose exec db psql -U search -d search_guide -f /chapters/03_fts.sql`;
+docker compose exec db psql -U search -d search_guide -f /chapters/03_fts.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql`;
 
 function Usage() {
   return (
     <section className="space-y-2 rounded border border-zinc-400 p-4 text-sm">
       <h2 className="text-lg font-semibold">이 화면 사용법</h2>
       <p>
-        같은 검색어를 4가지 검색 방식(ILIKE / pg_trgm / FTS / FTS+순위)으로 실행해 결과와 실행 계획을 비교하는 실습 화면이다.
+        같은 검색어를 6가지 검색 방식(ILIKE / pg_trgm / FTS / FTS+순위 / pg_bigm / PGroonga)으로 실행해 결과와 실행 계획을
+        비교하는 실습 화면이다.
       </p>
       <ol className="list-decimal space-y-1 pl-6">
         <li>아래 추천 검색어를 누르거나 검색어를 직접 입력한다.</li>
         <li>방식과 대상(글 / 상품)을 고른다.</li>
         <li>검색을 누른다.</li>
-        <li>실행 비교표(4방식의 건수·시간·scan) → 고른 방식의 결과 → 실행한 SQL → EXPLAIN 순서로 읽는다.</li>
+        <li>실행 비교표(6방식의 건수·시간·scan) → 고른 방식의 결과 → 실행한 SQL → EXPLAIN 순서로 읽는다.</li>
       </ol>
       <p>
         준비: DB 가 실행 중이어야 한다 (저장소 루트에서 <code className="font-mono">docker compose up -d db</code>). 실행 계획은
-        현재 인덱스에 따라 달라진다 — 맨 아래 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다.
+        현재 인덱스에 따라 달라진다 — 맨 아래 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다. pg_bigm·PGroonga 방식은 두 확장이
+        들어 있는 P2 이미지가 필요하다 — 실행 실패가 나오면 {REBUILD_HINT}.
       </p>
       <details>
         <summary className="cursor-pointer font-medium">인덱스 만들기 / 다시 만들기</summary>
@@ -362,7 +413,8 @@ function Usage() {
           <p>
             처음에는 기본키 인덱스만 있다. 각 장 SQL 은 products 에 그 장의 인덱스를 지우고 다시 만든다. 저장소 루트에서 01 →
             02 → 03 순서로 실행하면 세 인덱스(text_pattern_ops B-tree, trgm GIN, search_vector GIN)가 모두 생긴다 (04장은
-            03장과 같은 인덱스를 다시 만든다).
+            03장과 같은 인덱스를 다시 만든다). 05장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를 만든다 (products 에는
+            만들지 않는다).
           </p>
           <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
             {INDEX_COMMANDS}
@@ -442,6 +494,7 @@ function RunCompare({ runs, mode }: { runs: ModeRun[]; mode: Mode }) {
                 ) : (
                   <td colSpan={3} className={`${cell} text-red-700`}>
                     실행 실패: {run.error}
+                    {needsRebuild(run.mode, run.error) && <div className="font-medium">{REBUILD_HINT}</div>}
                   </td>
                 )}
               </tr>
@@ -454,7 +507,13 @@ function RunCompare({ runs, mode }: { runs: ModeRun[]; mode: Mode }) {
         <ul className="mt-2 list-disc space-y-1 pl-6">
           <li>
             건수가 다른 이유: ILIKE 는 글자 일부만 같아도(검색 → 검색은·검색엔진), pg_trgm 은 비슷하기만 해도(유사도 0.5 이상),
-            FTS 는 단어 전체가 같아야 찾는다. 20건 이상 일치하면 모두 20건으로 보인다.
+            FTS 는 단어 전체가 같아야 찾는다. pg_bigm·PGroonga 는 글자 그대로의 부분 일치라 줄기 &quot;검색&quot; 으로는 28건,
+            조사까지 넣은 &quot;검색은&quot; 으로는 2건이다. 20건 이상 일치하면 모두 20건으로 보인다.
+          </li>
+          <li>
+            PGroonga 인덱스는 플래너가 비용을 아주 낮게 보기 때문에 120건뿐인 글(articles)에서도 Index Scan 을 고른다. pg_bigm 은
+            다른 GIN 인덱스처럼 작은 표에서는 Seq Scan 이 정상이다. 상품(products)에는 두 확장의 인덱스가 없어 Seq Scan 이고, 특히
+            PGroonga 는 인덱스 없이 &amp;@~ 를 한 행씩 검사해 1~2초가 걸린다.
           </li>
           <li>
             글(articles)처럼 작은 표는 인덱스가 있어도 Seq Scan 이 더 싸다고 판단하는 것이 정상이다. 인덱스 효과는
@@ -500,7 +559,7 @@ function FeatureTable({ mode }: { mode: Mode }) {
           <tbody>
             {FEATURE_ROWS.map((row) => (
               <tr key={row.key}>
-                <th className={cell}>{row.label}</th>
+                <th className={`${cell} whitespace-nowrap`}>{row.label}</th>
                 {MODES.map((m) => (
                   <td key={m} className={col(m)}>
                     {FEATURES[m][row.key]}
@@ -509,7 +568,7 @@ function FeatureTable({ mode }: { mode: Mode }) {
               </tr>
             ))}
             <tr>
-              <th className={cell}>관련 장</th>
+              <th className={`${cell} whitespace-nowrap`}>관련 장</th>
               {MODES.map((m) => (
                 <td key={m} className={col(m)}>
                   <GuideLink mode={m} />
@@ -622,7 +681,8 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
     content = (
       <p className="text-sm">
         검색어를 입력하세요. 처음이라면 위 추천 검색어에서 <strong>검색</strong> 과 <strong>검색은</strong> 을 차례로 눌러 결과
-        건수를 비교해 보자.
+        건수를 비교해 보자. 실행 비교표에서 FTS(11건 → 2건)와 pg_bigm·PGroonga(28건 → 2건, 표에는 최대 20건)가 어떻게
+        달라지는지도 함께 본다.
       </p>
     );
   } else if (q.length > MAX_QUERY_LENGTH) {
@@ -637,7 +697,7 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
         {run.result ? (
           <ResultView mode={mode} def={run.def} q={q} result={run.result} />
         ) : (
-          <ErrorBox message={run.error} />
+          <ErrorBox message={run.error} rebuild={needsRebuild(mode, run.error)} />
         )}
       </>
     );

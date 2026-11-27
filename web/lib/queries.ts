@@ -3,7 +3,7 @@ import { pool } from "@/lib/db";
 // playground 에서 실행할 수 있는 사전 정의 쿼리.
 // 테이블·컬럼명은 아래 상수로만 정하고, 사용자 입력은 항상 $1 파라미터로만 전달한다.
 
-export const MODES = ["ilike", "trgm", "fts", "fts_rank"] as const;
+export const MODES = ["ilike", "trgm", "fts", "fts_rank", "bigm", "pgroonga"] as const;
 export const TARGETS = ["articles", "products"] as const;
 export type Mode = (typeof MODES)[number];
 export type Target = (typeof TARGETS)[number];
@@ -13,6 +13,8 @@ export const MODE_LABELS: Record<Mode, string> = {
   trgm: "pg_trgm 유사도",
   fts: "전문 검색 (FTS)",
   fts_rank: "FTS + 순위·하이라이트",
+  bigm: "pg_bigm 2글자 조각",
+  pgroonga: "PGroonga",
 };
 
 export const TARGET_LABELS: Record<Target, string> = {
@@ -87,6 +89,29 @@ WHERE search_vector @@ q
 ORDER BY score DESC, id
 LIMIT 20`,
       };
+    case "bigm":
+      return {
+        description:
+          "pg_bigm 은 문자열을 2글자 조각(bigram)으로 색인해 평범한 LIKE '%검색어%' 를 GIN 인덱스로 처리한다. 2글자 한국어 단어도 조각이 생겨 후보를 거를 수 있다. score 는 검색어와 제목의 bigm_similarity.",
+        sql: `SELECT ${columns}, ${body},
+       bigm_similarity($1, ${title}) AS score
+FROM ${table}
+WHERE ${title} LIKE '%' || $1 || '%'
+   OR ${body} LIKE '%' || $1 || '%'
+ORDER BY score DESC, id
+LIMIT 20`,
+      };
+    case "pgroonga":
+      return {
+        description:
+          "PGroonga 는 Groonga 전문 검색 엔진의 인덱스를 PostgreSQL 에서 쓰게 해 준다. &@~ 는 검색어를 쿼리 문법(\"구절\", OR, -제외)으로 해석해 제목·본문 배열을 한 번에 찾는다. score 는 pgroonga_score.",
+        sql: `SELECT ${columns}, ${body},
+       pgroonga_score(tableoid, ctid) AS score
+FROM ${table}
+WHERE ARRAY[${title}, ${body}] &@~ $1
+ORDER BY score DESC, id
+LIMIT 20`,
+      };
   }
 }
 
@@ -127,7 +152,7 @@ export async function runSearch(def: QueryDef, q: string): Promise<SearchResult>
 
 export type ModeRun = { mode: Mode; def: QueryDef; result: SearchResult | null; error: string };
 
-// 같은 검색어·대상으로 4가지 방식을 모두 실행한다. 실행 시간을 서로 비교할 수 있도록 순서대로 실행한다.
+// 같은 검색어·대상으로 모든 방식을 실행한다. 실행 시간을 서로 비교할 수 있도록 순서대로 실행한다.
 export async function runAllModes(target: Target, q: string): Promise<ModeRun[]> {
   const runs: ModeRun[] = [];
   for (const mode of MODES) {

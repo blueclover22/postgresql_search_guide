@@ -3,7 +3,7 @@
 PostgreSQL 의 검색 기능을 **세팅 → 기본 검색 → 고급 검색 → 한국어 → 실무 기능 → 성능** 순서로 익히는 학습용 프로젝트입니다.
 각 장은 문서(`docs/guide/`), SQL(`db/`), Next.js 화면(`web/`)이 짝을 이루어, 읽고 → 실행하고 → 화면에서 확인하는 흐름으로 진행합니다.
 
-- PostgreSQL 18 (Docker)
+- PostgreSQL 18 (Docker, 커스텀 이미지 — `pg_trgm`, `pg_bigm`, PGroonga 포함)
 - Next.js 16 (로컬 실행, `pg` 드라이버 직접 사용)
 
 ## 빠른 시작
@@ -38,13 +38,23 @@ docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
 
 > Windows Git Bash 에서는 `/chapters/...` 경로가 변환되어 실패하므로 `MSYS_NO_PATHCONV=1 docker compose exec ...` 처럼 앞에 붙이거나 PowerShell 에서 실행하세요.
 
+### 05장 (한국어 검색) — 이미지 재빌드
+
+05장은 `pg_bigm`·PGroonga 확장이 들어 있는 P2 이미지가 필요합니다. P1 까지 쓰던 DB 라면 먼저 이미지를 다시 빌드합니다 (볼륨·데이터는 유지됩니다).
+새 볼륨으로 처음 띄우면 `db/init/001_extensions.sql` 이 세 확장을 만들고, 기존 볼륨이면 05장 SQL 이 `CREATE EXTENSION IF NOT EXISTS` 로 만듭니다.
+
+```bash
+docker compose up -d --build db
+docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql
+```
+
 ## playground
 
-<http://localhost:3000/playground> 에서 같은 검색어를 ILIKE / pg_trgm / FTS / FTS+순위·하이라이트 4가지 방식과 글(articles 120건) / 상품(products 10,000건) 대상으로 바꿔 가며 실행할 수 있습니다. 결과와 함께 실행 SQL·파라미터, `EXPLAIN (ANALYZE, BUFFERS)` 결과, 실행 시간이 표시됩니다.
+<http://localhost:3000/playground> 에서 같은 검색어를 ILIKE / pg_trgm / FTS / FTS+순위·하이라이트 / pg_bigm / PGroonga 6가지 방식과 글(articles 120건) / 상품(products 10,000건) 대상으로 바꿔 가며 실행할 수 있습니다. 결과와 함께 실행 SQL·파라미터, `EXPLAIN (ANALYZE, BUFFERS)` 결과, 실행 시간이 표시됩니다. pg_bigm·PGroonga 방식은 위 05장 이미지 재빌드와 05장 SQL 실행 후에 동작합니다.
 
 ## 챕터 로드맵
 
-> 현재 상태: **P0(뼈대) 완료, P1(기본·FTS) 완료** — 00~04장과 playground 가 작성되어 있습니다. 05장부터는 이후 단계에서 추가됩니다.
+> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어) 완료** — 00~05장과 playground(6방식)가 작성되어 있습니다. 06장부터는 이후 단계에서 추가됩니다.
 
 | 장 | 주제 | 상태 |
 | :--- | :--- | :--- |
@@ -53,7 +63,7 @@ docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
 | 02 | `pg_trgm` 유사도 검색 | 작성됨 |
 | 03 | 전문 검색(FTS) 기초 | 작성됨 |
 | 04 | 랭킹과 하이라이트 | 작성됨 |
-| 05 | 한국어 검색 | 예정 |
+| 05 | 한국어 검색 (`pg_bigm`, PGroonga) | 작성됨 |
 | 06 | 실무 기능 (자동완성·오타 교정·패싯·페이지네이션) | 예정 |
 | 07 | 성능과 운영 | 예정 |
 
@@ -63,9 +73,9 @@ docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
 .
 ├── compose.yaml           # Postgres 서비스 정의
 ├── .env.example           # compose 용 환경변수 예시
-├── docker/postgres/       # Postgres 커스텀 이미지 (Dockerfile)
+├── docker/postgres/       # Postgres 커스텀 이미지 (Dockerfile — pg_bigm 소스 빌드, PGroonga)
 ├── db/init/               # 최초 기동 시 실행되는 SQL (확장, 테이블, 샘플 데이터)
-├── db/chapters/           # 장별 실습 SQL (01~04)
+├── db/chapters/           # 장별 실습 SQL (01~05)
 ├── docs/guide/            # 가이드 문서 (HTML + guide.css)
 └── web/                   # Next.js 앱
     ├── app/               # 화면 (홈, /playground, /guide/[file] 원본 전달)

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="04-ranking.html">← 이전: 04. 순위와 하이라이트</a>
+  <span class="disabled">다음: 06. 실무 기능 (P3, 06장 예정)</span>
+</nav>
+
+<h1>05. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</h1>
+<p class="lead">
+  03장의 FTS(<code>simple</code>)는 "검색"으로 찾으면 11건, "검색은"으로 찾으면 2건이었다. 한국어는 단어 뒤에 조사가 <strong>붙어서</strong> 쓰이기 때문이다.
+  이 장에서는 같은 문제를 FTS <code>simple</code> / <code>pg_trgm</code> / <code>pg_bigm</code> / PGroonga 4가지로 비교한다.
+  결론부터: pg_bigm·PGroonga 는 <strong>줄기("검색")만 넣는 부분 일치</strong>로 조사 문제를 피하고, 2글자 단어도 인덱스로 빠르게 찾는다.
+  다만 조사까지 넣은 "검색은"은 여전히 2건이다 — 조사를 제대로 떼려면 형태소 분석이 필요하다.
+</p>
+
+<h2><span class="step-no">①</span>한 장 개념 그림 — 한국어 어절은 "단어 + 조사"</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 330" role="img" aria-labelledby="fig51-t">
+    <title id="fig51-t">어절 구조와 simple 설정의 공백 분리 결과</title>
+    <text x="20" y="26" class="sm tm">문장: "검색은 빠르다. 검색을 하면 검색엔진이 답한다." — 띄어쓰기로 나뉜 덩어리 하나가 어절이다</text>
+    <g class="lg">
+      <rect class="box-a" x="20" y="44" width="70" height="46" rx="6"/><text x="55" y="74" text-anchor="middle">검색</text>
+      <rect class="box-warn" x="90" y="44" width="40" height="46" rx="6"/><text x="110" y="74" text-anchor="middle">은</text>
+      <rect class="box" x="150" y="44" width="100" height="46" rx="6"/><text x="200" y="74" text-anchor="middle">빠르다.</text>
+      <rect class="box-a" x="270" y="44" width="70" height="46" rx="6"/><text x="305" y="74" text-anchor="middle">검색</text>
+      <rect class="box-warn" x="340" y="44" width="40" height="46" rx="6"/><text x="360" y="74" text-anchor="middle">을</text>
+      <rect class="box" x="400" y="44" width="70" height="46" rx="6"/><text x="435" y="74" text-anchor="middle">하면</text>
+      <rect class="box-a" x="490" y="44" width="110" height="46" rx="6"/><text x="545" y="74" text-anchor="middle">검색엔진</text>
+      <rect class="box-warn" x="600" y="44" width="40" height="46" rx="6"/><text x="620" y="74" text-anchor="middle">이</text>
+      <rect class="box" x="660" y="44" width="100" height="46" rx="6"/><text x="710" y="74" text-anchor="middle">답한다.</text>
+    </g>
+    <rect class="box-a" x="20" y="104" width="16" height="12" rx="2"/><text x="44" y="115" class="sm">체언(명사) — 찾고 싶은 말</text>
+    <rect class="box-warn" x="230" y="104" width="16" height="12" rx="2"/><text x="254" y="115" class="sm">조사 — 앞말에 붙어 문법 역할만 한다</text>
+
+    <path class="ln" d="M430,128 L430,160" marker-end="url(#ar)"/>
+    <text x="442" y="150" class="sm tm">to_tsvector('simple', …) — 공백·문장부호로만 자른다</text>
+    <g class="mono">
+      <rect class="box-bad" x="20" y="168" width="110" height="36" rx="6"/><text x="75" y="191" text-anchor="middle">'검색은'</text>
+      <rect class="box" x="140" y="168" width="110" height="36" rx="6"/><text x="195" y="191" text-anchor="middle">'빠르다'</text>
+      <rect class="box-bad" x="260" y="168" width="110" height="36" rx="6"/><text x="315" y="191" text-anchor="middle">'검색을'</text>
+      <rect class="box" x="380" y="168" width="90" height="36" rx="6"/><text x="425" y="191" text-anchor="middle">'하면'</text>
+      <rect class="box-bad" x="480" y="168" width="140" height="36" rx="6"/><text x="550" y="191" text-anchor="middle">'검색엔진이'</text>
+      <rect class="box" x="630" y="168" width="110" height="36" rx="6"/><text x="685" y="191" text-anchor="middle">'답한다'</text>
+    </g>
+    <text x="20" y="236" class="sm">단어 목록 어디에도 <tspan class="mono b">'검색'</tspan> 이 없다 → <tspan class="mono">to_tsquery('simple', '검색')</tspan> 으로는 이 문장을 <tspan class="tbad b">찾지 못한다</tspan>.</text>
+    <text x="20" y="262" class="sm">articles 에서: <tspan class="mono">'검색'</tspan> <tspan class="b">11건</tspan> (단독 어절 "검색" 만) · <tspan class="mono">'검색은'</tspan> <tspan class="b">2건</tspan> · 제목·본문에 "검색" 글자가 들어 있는 글은 <tspan class="b">28건</tspan></text>
+    <text x="20" y="288" class="sm tm">해결 방향은 둘: ⓐ 단어를 글자 조각(n-gram)으로 잘라 부분 일치로 찾는다 (pg_trgm · pg_bigm · PGroonga)</text>
+    <text x="20" y="310" class="sm tm">ⓑ 사전으로 어절을 "검색 + 은" 으로 나눠 조사를 버린다 (형태소 분석 — 이 장 마지막에 소개)</text>
+  </svg>
+  <figcaption>그림 5-1. 영어는 단어 사이를 띄어 쓰지만 한국어는 조사를 붙여 쓴다. 공백으로만 자르면 "검색은", "검색을", "검색엔진이" 가 모두 다른 단어가 된다.</figcaption>
+</figure>
+
+<h2><span class="step-no">②</span>단계별 도식</h2>
+
+<h3>2-1. 3글자 조각(pg_trgm) vs 2글자 조각(pg_bigm)</h3>
+<p>
+  02장의 <code>pg_trgm</code> 은 3글자씩, 이 장의 <code>pg_bigm</code> 은 <strong>2글자씩</strong> 자른다. 한국어는 "검색", "노트", "엔진" 처럼 2글자 단어가 아주 많아서 이 차이가 크다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 340" role="img" aria-labelledby="fig52-t">
+    <title id="fig52-t">검색은 의 3글자 조각과 2글자 조각</title>
+    <!-- trgm -->
+    <rect class="box-a" x="20" y="16" width="400" height="200" rx="10"/>
+    <text x="36" y="42" class="b">pg_trgm — <tspan class="mono">show_trgm('검색은')</tspan></text>
+    <text x="36" y="64" class="sm tm">앞 공백 2개 + 뒤 공백 1개를 붙여 3칸씩 (␣ = 공백)</text>
+    <g class="mono">
+      <rect class="box" x="36" y="80" width="84" height="34" rx="6"/><text x="78" y="102" text-anchor="middle">␣␣검</text>
+      <rect class="box" x="128" y="80" width="84" height="34" rx="6"/><text x="170" y="102" text-anchor="middle">␣검색</text>
+      <rect class="box-ok" x="220" y="80" width="84" height="34" rx="6"/><text x="262" y="102" text-anchor="middle">검색은</text>
+      <rect class="box" x="312" y="80" width="84" height="34" rx="6"/><text x="354" y="102" text-anchor="middle">색은␣</text>
+    </g>
+    <text x="36" y="146" class="sm">패턴 <tspan class="mono b">LIKE '%검색%'</tspan> 에서 뽑을 수 있는 조각:</text>
+    <rect class="box-bad dash" x="36" y="158" width="368" height="40" rx="6"/>
+    <text x="220" y="183" text-anchor="middle" class="sm tbad b">0개 — 앞뒤가 % 이고 2글자뿐이라 3글자 조각이 없다</text>
+
+    <!-- bigm -->
+    <rect class="box-ok" x="440" y="16" width="400" height="200" rx="10"/>
+    <text x="456" y="42" class="b">pg_bigm — <tspan class="mono">show_bigm('검색은')</tspan></text>
+    <text x="456" y="64" class="sm tm">앞뒤에 공백 1개씩 붙여 2칸씩</text>
+    <g class="mono">
+      <rect class="box" x="456" y="80" width="84" height="34" rx="6"/><text x="498" y="102" text-anchor="middle">␣검</text>
+      <rect class="box-ok" x="548" y="80" width="84" height="34" rx="6"/><text x="590" y="102" text-anchor="middle">검색</text>
+      <rect class="box" x="640" y="80" width="84" height="34" rx="6"/><text x="682" y="102" text-anchor="middle">색은</text>
+      <rect class="box" x="732" y="80" width="84" height="34" rx="6"/><text x="774" y="102" text-anchor="middle">은␣</text>
+    </g>
+    <text x="456" y="146" class="sm">패턴 <tspan class="mono b">LIKE '%검색%'</tspan> 에서 뽑을 수 있는 조각:</text>
+    <rect class="box-ok" x="456" y="158" width="368" height="40" rx="6"/>
+    <text x="640" y="183" text-anchor="middle" class="sm tok b">1개 — "검색" 조각의 행 목록만 펼치면 된다</text>
+
+    <text x="20" y="250" class="sm"><tspan class="b">조각이 0개</tspan>면 GIN 인덱스는 "모든 행이 후보" 라고 답할 수밖에 없다 → 결국 행마다 다시 확인(Recheck).</text>
+    <text x="20" y="274" class="sm">3글자 이상 검색어(<tspan class="mono">'%검색엔진%'</tspan>)라면 pg_trgm 도 조각이 생겨 후보가 4건으로 줄어든다 — 문제는 <tspan class="b">짧은</tspan> 한국어 검색어다.</text>
+    <text x="20" y="298" class="sm tm">한글 조각은 <tspan class="mono">show_trgm</tspan> 에서 해시값(<tspan class="mono">0x2c2491</tspan> …)으로, <tspan class="mono">show_bigm</tspan> 에서는 글자 그대로 <tspan class="mono">{검색,색은,"은 "," 검"}</tspan> 로 보인다.</text>
+    <text x="20" y="322" class="sm tm">PGroonga 의 기본 토크나이저(TokenBigram)도 한글을 2글자씩 자른다 → "검색", "색은", "은".</text>
+  </svg>
+  <figcaption>그림 5-2. 같은 "검색은" 을 3글자 / 2글자로 자른 결과. 2글자 조각에는 "검색" 이 온전히 들어 있다.</figcaption>
+</figure>
+
+<h3>2-2. <code>'%검색%'</code> — trgm 인덱스는 거르지 못하고, bigm 인덱스는 거른다</h3>
+<p>articles 본문에서 <code>body LIKE '%검색%'</code> 를 찾을 때 각 방법이 확인하는 행 수다 (정답 27건, 05장 SQL 의 <code>EXPLAIN ANALYZE</code>).</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 300" role="img" aria-labelledby="fig53-t">
+    <title id="fig53-t">LIKE 검색 후보 행 수 비교</title>
+    <rect class="bar-ok" x="430" y="10" width="16" height="12" rx="2"/><text x="452" y="21" class="sm">조건에 맞아 남은 행</text>
+    <rect class="bar-bad" x="600" y="10" width="16" height="12" rx="2"/><text x="622" y="21" class="sm">읽었지만 버린 행</text>
+    <g class="sm">
+      <text x="20" y="64" class="b">인덱스 없음</text>
+      <text x="20" y="82" class="tm mono">Seq Scan</text>
+      <rect class="bar-ok" x="220" y="50" width="135" height="26" rx="3"/>
+      <rect class="bar-bad" x="355" y="50" width="465" height="26" rx="3"/>
+      <text x="226" y="98" class="tm">120행 전부 읽음 → Rows Removed by Filter: 93</text>
+
+      <text x="20" y="144" class="b">pg_trgm GIN</text>
+      <text x="20" y="162" class="tm mono">articles_body_trgm_idx</text>
+      <rect class="bar-ok" x="220" y="130" width="135" height="26" rx="3"/>
+      <rect class="bar-bad" x="355" y="130" width="465" height="26" rx="3"/>
+      <text x="226" y="178" class="tm">인덱스 후보 120행 → Rows Removed by Index Recheck: <tspan class="tbad b">93</tspan> (인덱스를 써도 전체를 확인)</text>
+
+      <text x="20" y="224" class="b">pg_bigm GIN</text>
+      <text x="20" y="242" class="tm mono">articles_body_bigm_idx</text>
+      <rect class="bar-ok" x="220" y="210" width="135" height="26" rx="3"/>
+      <text x="364" y="228" class="tok b">27행 = 정답 27건</text>
+      <text x="226" y="258" class="tm">인덱스 후보 27행 → 버린 행 0</text>
+    </g>
+    <text x="20" y="288" class="sm tm">막대 1칸 = 5px/행. articles 는 120건뿐이라 확인용으로 <tspan class="mono">SET LOCAL enable_seqscan = off</tspan> 를 쓴 결과다 (그대로 두면 플래너는 Seq Scan 을 고른다).</text>
+  </svg>
+  <figcaption>그림 5-3. trgm 인덱스는 "검색" 에서 조각을 뽑지 못해 120행을 모두 후보로 넘기고, bigm 인덱스는 "검색" 조각으로 정확히 27행만 넘긴다.</figcaption>
+</figure>
+<p class="callout">
+  행이 수백만 개라면 이 차이가 그대로 시간 차이가 된다. pg_trgm 인덱스로 2글자 한국어 검색어를 찾는 것은 사실상 전체 확인과 같다.
+  pg_bigm 은 별도 연산자 없이 <strong>평범한 LIKE</strong> 를 그대로 인덱스로 처리하므로 기존 SQL 을 거의 바꾸지 않아도 된다.
+</p>
+
+<h3>2-3. 4방식 비교 — 건수로 보기</h3>
+<p>같은 검색어를 4방식으로 찾은 articles 건수다 (05장 SQL 마지막 비교 쿼리, 제목·본문 기준. trgm 은 playground 와 같은 <code>word_similarity</code> 0.5).</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 380" role="img" aria-labelledby="fig54-t">
+    <title id="fig54-t">검색어별 4방식 건수</title>
+    <g class="sm">
+      <rect class="bar-m" x="170" y="8" width="16" height="12" rx="2"/><text x="192" y="19">FTS simple</text>
+      <rect class="bar-v" x="290" y="8" width="16" height="12" rx="2"/><text x="312" y="19">pg_trgm (유사도)</text>
+      <rect class="bar-a" x="440" y="8" width="16" height="12" rx="2"/><text x="462" y="19">pg_bigm (LIKE)</text>
+      <rect class="bar-ok" x="580" y="8" width="16" height="12" rx="2"/><text x="602" y="19">PGroonga (&amp;@~)</text>
+    </g>
+    <g class="sm">
+      <!-- 검색: 11 28 28 28 (1건 = 20px) -->
+      <text x="20" y="62" class="b">검색</text>
+      <rect class="bar-m" x="170" y="34" width="220" height="10"/><text x="396" y="43">11</text>
+      <rect class="bar-v" x="170" y="46" width="560" height="10"/><text x="736" y="55">28</text>
+      <rect class="bar-a" x="170" y="58" width="560" height="10"/><text x="736" y="67">28</text>
+      <rect class="bar-ok" x="170" y="70" width="560" height="10"/><text x="736" y="79">28</text>
+      <!-- 검색은: 2 28 2 2 -->
+      <text x="20" y="118" class="b">검색은</text>
+      <rect class="bar-m" x="170" y="90" width="40" height="10"/><text x="216" y="99">2</text>
+      <rect class="bar-v" x="170" y="102" width="560" height="10"/><text x="736" y="111">28 (유사도)</text>
+      <rect class="bar-a" x="170" y="114" width="40" height="10"/><text x="216" y="123">2</text>
+      <rect class="bar-ok" x="170" y="126" width="40" height="10"/><text x="216" y="135">2</text>
+      <!-- 검색엔진: 1 4 4 4 -->
+      <text x="20" y="174" class="b">검색엔진</text>
+      <rect class="bar-m" x="170" y="146" width="20" height="10"/><text x="196" y="155">1</text>
+      <rect class="bar-v" x="170" y="158" width="80" height="10"/><text x="256" y="167">4</text>
+      <rect class="bar-a" x="170" y="170" width="80" height="10"/><text x="256" y="179">4</text>
+      <rect class="bar-ok" x="170" y="182" width="80" height="10"/><text x="256" y="191">4</text>
+      <!-- 노트북: 4 8 8 8 -->
+      <text x="20" y="230" class="b">노트북</text>
+      <rect class="bar-m" x="170" y="202" width="80" height="10"/><text x="256" y="211">4</text>
+      <rect class="bar-v" x="170" y="214" width="160" height="10"/><text x="336" y="223">8</text>
+      <rect class="bar-a" x="170" y="226" width="160" height="10"/><text x="336" y="235">8</text>
+      <rect class="bar-ok" x="170" y="238" width="160" height="10"/><text x="336" y="247">8</text>
+      <!-- 랩탑: 3 4 4 4 -->
+      <text x="20" y="286" class="b">랩탑</text>
+      <rect class="bar-m" x="170" y="258" width="60" height="10"/><text x="236" y="267">3</text>
+      <rect class="bar-v" x="170" y="270" width="80" height="10"/><text x="256" y="279">4</text>
+      <rect class="bar-a" x="170" y="282" width="80" height="10"/><text x="256" y="291">4</text>
+      <rect class="bar-ok" x="170" y="294" width="80" height="10"/><text x="256" y="303">4</text>
+      <!-- 포스트그래스(오타): 0 3 1 1 -->
+      <text x="20" y="342" class="b">포스트그래스</text>
+      <text x="20" y="358" class="tm">(오타)</text>
+      <text x="176" y="323">0</text>
+      <rect class="bar-v" x="170" y="326" width="60" height="10"/><text x="236" y="335">3</text>
+      <rect class="bar-a" x="170" y="338" width="20" height="10"/><text x="196" y="347">1</text>
+      <rect class="bar-ok" x="170" y="350" width="20" height="10"/><text x="196" y="359">1</text>
+    </g>
+    <text x="440" y="190" class="sm">pg_bigm · PGroonga: 줄기 "검색" 으로 <tspan class="b">28건</tspan> — FTS 의 11건보다</text>
+    <text x="440" y="210" class="sm">훨씬 많다. "검색은·검색을·검색엔진" 이 모두 잡힌다.</text>
+    <text x="440" y="240" class="sm">그런데 "검색은" 은 pg_bigm · PGroonga 도 <tspan class="tbad b">2건</tspan>.</text>
+    <text x="440" y="260" class="sm">"검색은" 이라는 글자가 그대로 있는 글만 찾는다.</text>
+    <text x="440" y="290" class="sm tm">노트북 8 vs 랩탑 4 — 동의어는 어느 방식도 모른다.</text>
+    <text x="440" y="340" class="sm tm">포스트그래스(오타): 오타를 허용하는 pg_trgm 만 3건.</text>
+    <text x="440" y="358" class="sm tm">나머지는 오타가 그대로 적힌 글 1건(또는 0건)뿐이다.</text>
+  </svg>
+  <figcaption>그림 5-4. 실측 건수 (articles 120건). 막대 1칸 = 20px/건.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>검색어</th><th>FTS simple</th><th>pg_trgm (word_similarity 0.5)</th><th>pg_bigm (LIKE)</th><th>PGroonga (&amp;@~)</th></tr></thead>
+  <tbody>
+    <tr><td>검색</td><td>11</td><td>28</td><td><strong>28</strong></td><td><strong>28</strong></td></tr>
+    <tr><td>검색은</td><td>2</td><td>28</td><td>2</td><td>2</td></tr>
+    <tr><td>검색엔진</td><td>1</td><td>4</td><td>4</td><td>4</td></tr>
+    <tr><td>노트북</td><td>4</td><td>8</td><td>8</td><td>8</td></tr>
+    <tr><td>랩탑</td><td>3</td><td>4</td><td>4</td><td>4</td></tr>
+    <tr><td>포스트그래스 (오타)</td><td>0</td><td><strong>3</strong></td><td>1</td><td>1</td></tr>
+  </tbody>
+</table>
+<div class="callout warn">
+  <p><strong>흔한 오해:</strong> "pg_bigm·PGroonga 를 쓰면 조사가 붙은 검색어도 알아서 찾는다" — 아니다. 둘 다 <strong>글자 그대로의 부분 일치</strong>라 <code>'검색은'</code> 은 "검색은" 이 들어 있는 2건(3·21번 글)만 찾는다.
+  조사 문제를 푸는 방법은 <strong>검색어에서 조사를 빼고 줄기만 넣는 것</strong>이다. 그러면 본문에 어떤 조사가 붙어 있든 부분 일치로 찾는다.</p>
+  <p>pg_trgm 이 "검색은" 으로 28건을 찾는 이유는 조사를 이해해서가 아니라, "검색을" 의 조각이 "검색은" 의 조각과 절반(4개 중 2개, word_similarity 0.5) 겹쳐 <strong>비슷하다</strong>고 보기 때문이다.</p>
+</div>
+
+<h3>2-4. 4방식 비교 — 성질로 보기</h3>
+<table>
+  <thead><tr><th></th><th>FTS simple</th><th>pg_trgm</th><th>pg_bigm</th><th>PGroonga</th></tr></thead>
+  <tbody>
+    <tr><td>자르는 단위</td><td>공백 단위 어절</td><td>3글자 조각</td><td>2글자 조각</td><td>2글자 조각 (TokenBigram)</td></tr>
+    <tr><td>조사 처리</td><td>X — 어절이 통째로 단어</td><td>유사도로 "비슷함" (넓게 찾음)</td><td>줄기만 넣으면 부분 일치로 해결</td><td>pg_bigm 과 같다</td></tr>
+    <tr><td>2글자 검색어 + 인덱스</td><td>단어 단위라 문제없음</td><td>X — 조각이 안 나와 후보를 못 거름</td><td>O — 27행만 후보</td><td>O</td></tr>
+    <tr><td>오타 허용</td><td>X</td><td>O</td><td>X (bigm_similarity 로 유사도 계산은 가능)</td><td>X</td></tr>
+    <tr><td>순위(점수)</td><td>ts_rank (04장)</td><td>similarity</td><td>bigm_similarity — 짧은 문자열(제목)에서만 의미</td><td>pgroonga_score — 인덱스로 처리할 때만</td></tr>
+    <tr><td>검색 문법</td><td>tsquery (&amp; | ! &lt;-&gt;)</td><td>% · &lt;% 연산자</td><td>평범한 LIKE</td><td>&amp;@~ 쿼리 문법 ("구절", OR, -제외)</td></tr>
+    <tr><td>설치</td><td>내장</td><td>contrib (CREATE EXTENSION)</td><td>소스 빌드 (이 가이드의 Dockerfile)</td><td>Groonga apt 저장소 패키지</td></tr>
+  </tbody>
+</table>
+
+<h3>2-5. pg_bigm — LIKE 그대로, 유사도는 덤</h3>
+<p>
+  <code>gin_bigm_ops</code> 인덱스를 만들면 <code>LIKE '%…%'</code> 가 그 인덱스를 쓴다. <code>title LIKE … OR body LIKE …</code> 처럼 두 컬럼을 OR 로 찾으려면 <strong>두 컬럼 모두</strong>에 인덱스가 있어야 하고,
+  그러면 플래너가 두 인덱스 결과를 <code>BitmapOr</code> 로 합친다 (05장 SQL 은 <code>articles_body_bigm_idx</code>·<code>articles_title_bigm_idx</code> 를 만든다).
+</p>
+<p><code>bigm_similarity(a, b)</code> 는 두 문자열의 2글자 조각이 겹치는 비율(0~1)이다. 문자열 <em>전체</em>를 비교하므로 짧은 제목에서는 쓸 만하지만, 긴 본문과 비교하면 0.03 안팎으로 아주 작아진다.</p>
+<table>
+  <thead><tr><th>글</th><th><code>bigm_similarity('검색은', title)</code></th></tr></thead>
+  <tbody>
+    <tr><td>3 · 검색은 왜 느려질까</td><td><strong>0.364</strong></td></tr>
+    <tr><td>20 · 검색어 하이라이트</td><td>0.200</td></tr>
+    <tr><td>27 · 정규 표현식 검색</td><td>0.200</td></tr>
+    <tr><td>6 · LIKE 검색의 함정</td><td>0.167</td></tr>
+    <tr><td>19 · 검색 결과 순위 매기기</td><td>0.154</td></tr>
+  </tbody>
+</table>
+<p><code>title =% '검색은'</code> 은 <code>bigm_similarity</code> 가 <code>pg_bigm.similarity_limit</code>(기본 0.3) 이상인 행을 찾는다. 0.2 로 낮추면 3·20·27번 3건이다.</p>
+<p class="callout warn">새 세션에서 pg_bigm 함수를 한 번도 쓰지 않은 채 <code>SHOW pg_bigm.similarity_limit</code> 를 먼저 실행하면 "unrecognized configuration parameter" 오류가 난다. 라이브러리가 아직 로드되지 않아서다 — <code>show_bigm</code> 등 함수를 한 번 쓰면 된다.</p>
+
+<h3>2-6. PGroonga — 전문 검색 엔진 Groonga 를 PostgreSQL 안에서</h3>
+<figure class="fig">
+  <svg viewBox="0 0 860 330" role="img" aria-labelledby="fig55-t">
+    <title id="fig55-t">PGroonga 동작 개요</title>
+    <rect class="box-v" x="20" y="30" width="230" height="74" rx="10"/>
+    <text x="135" y="56" text-anchor="middle" class="sm b">SQL</text>
+    <text x="135" y="78" text-anchor="middle" class="sm mono">WHERE ARRAY[title, body]</text>
+    <text x="135" y="96" text-anchor="middle" class="sm mono">&amp;@~ '검색'</text>
+    <path class="ln" d="M250,67 L300,67" marker-end="url(#ar)"/>
+    <rect class="box-a" x="306" y="24" width="220" height="98" rx="10"/>
+    <text x="416" y="48" text-anchor="middle" class="sm b">PostgreSQL 플래너</text>
+    <text x="416" y="70" text-anchor="middle" class="sm">식이 인덱스와 같으면</text>
+    <text x="416" y="90" text-anchor="middle" class="sm mono">Index Scan using</text>
+    <text x="416" y="108" text-anchor="middle" class="sm mono">articles_pgroonga_idx</text>
+    <path class="ln-ok" d="M526,67 L576,67" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="582" y="16" width="258" height="150" rx="10"/>
+    <text x="711" y="42" text-anchor="middle" class="sm b">Groonga 인덱스 (PGroonga)</text>
+    <text x="598" y="66" class="sm">• 검색어를 TokenBigram 으로 자르고</text>
+    <text x="598" y="86" class="sm">• 조각 목록으로 후보를 찾아</text>
+    <text x="598" y="106" class="sm">• 점수(pgroonga_score)를 계산</text>
+    <text x="598" y="132" class="sm tm">파일: DB 디렉터리의 pgrn* (15개)</text>
+    <text x="598" y="152" class="sm tm">119 MB — 미리 크게 잡아 두는 크기</text>
+    <path class="ln-ok" d="M711,166 L711,206" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="582" y="212" width="258" height="58" rx="10"/>
+    <text x="711" y="236" text-anchor="middle" class="sm b">결과 28건 · 0.83 ms</text>
+    <text x="711" y="256" text-anchor="middle" class="sm">score: 21번 5, 1번 4, 6·27·53번 3 …</text>
+
+    <path class="ln-bad dash" d="M416,122 L416,212" marker-end="url(#ar)"/>
+    <text x="426" y="150" class="sm tbad">인덱스가 없거나</text>
+    <text x="426" y="168" class="sm tbad">식이 다르면</text>
+    <rect class="box-bad" x="306" y="218" width="250" height="52" rx="10"/>
+    <text x="431" y="240" text-anchor="middle" class="sm b">Seq Scan — 행마다 &amp;@~ 검사</text>
+    <text x="431" y="260" text-anchor="middle" class="sm">결과 28건(같음) · 약 21 ms · score 전부 0</text>
+
+    <text x="20" y="140" class="sm">&amp;@~ 는 인덱스 없이도 동작한다.</text>
+    <text x="20" y="160" class="sm">다만 느리고 점수가 없다.</text>
+    <text x="20" y="196" class="sm"><tspan class="mono">pg_relation_size</tspan> 는 0 bytes —</text>
+    <text x="20" y="216" class="sm">색인 본체가 PostgreSQL 테이블 파일이</text>
+    <text x="20" y="236" class="sm">아니라 Groonga 파일에 있기 때문이다.</text>
+    <text x="20" y="300" class="sm tm">120건뿐인데도 PGroonga 인덱스는 플래너 추정 비용이 매우 낮아 enable_seqscan = off 없이 Index Scan 이 선택된다 (pg_trgm·pg_bigm 과 다른 점).</text>
+  </svg>
+  <figcaption>그림 5-5. PGroonga 는 PostgreSQL 인덱스 자리에 Groonga 엔진을 연결한다. 점수는 Groonga 인덱스가 계산하므로 인덱스로 처리될 때만 나온다.</figcaption>
+</figure>
+<div class="callout">
+  <p><strong>pgroonga_score 가 0 으로 나오는 경우</strong> — ① 인덱스가 없을 때, ② 인덱스는 있지만 Seq Scan 으로 처리됐을 때, ③ WHERE 식이 인덱스 식과 다를 때(예: 인덱스는 <code>ARRAY[title, body]</code> 인데 <code>title &amp;@~ '검색'</code> 만 단독으로 쓴 경우).
+  점수로 정렬하려면 인덱스를 만든 식 그대로 검색해야 한다.</p>
+  <p><code>&amp;@~</code> 는 검색어를 쿼리 문법으로 해석한다: <code>'검색 OR 노트북'</code> 34건, 공백으로 나눈 단어는 모두 있어야 하고(AND), <code>-단어</code> 는 제외, <code>"…"</code> 는 구절.</p>
+</div>
+
+<h3>2-7. 인덱스 크기</h3>
+<table>
+  <thead><tr><th>인덱스 (articles)</th><th>대상</th><th>크기</th></tr></thead>
+  <tbody>
+    <tr><td><code>articles_body_trgm_idx</code></td><td>body (gin_trgm_ops)</td><td>288 kB</td></tr>
+    <tr><td><code>articles_body_bigm_idx</code></td><td>body (gin_bigm_ops)</td><td>208 kB</td></tr>
+    <tr><td><code>articles_title_bigm_idx</code></td><td>title (gin_bigm_ops)</td><td>64 kB</td></tr>
+    <tr><td><code>articles_pgroonga_idx</code></td><td>ARRAY[title, body] (pgroonga)</td><td><code>pg_relation_size</code> 0 bytes — Groonga 파일 15개 합계 약 119 MB</td></tr>
+  </tbody>
+</table>
+<p class="callout">Groonga 는 파일을 처음부터 크게 잡아 두므로 120건짜리 표에서도 크게 나온다. 데이터가 늘어날 때의 증가량은 이 숫자와 다르다.</p>
+
+<h3>2-8. 조사를 제대로 떼려면 — 형태소 분석</h3>
+<figure class="fig">
+  <svg viewBox="0 0 860 280" role="img" aria-labelledby="fig56-t">
+    <title id="fig56-t">형태소 분석으로 조사 분리</title>
+    <g class="mono">
+      <rect class="box" x="20" y="40" width="110" height="34" rx="6"/><text x="75" y="62" text-anchor="middle">검색은</text>
+      <rect class="box" x="20" y="84" width="110" height="34" rx="6"/><text x="75" y="106" text-anchor="middle">검색을</text>
+      <rect class="box" x="20" y="128" width="110" height="34" rx="6"/><text x="75" y="150" text-anchor="middle">검색이</text>
+    </g>
+    <path class="ln" d="M130,101 L190,101" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="196" y="50" width="220" height="102" rx="10"/>
+    <text x="306" y="78" text-anchor="middle" class="sm b">형태소 분석기</text>
+    <text x="306" y="100" text-anchor="middle" class="sm">MeCab + mecab-ko-dic</text>
+    <text x="306" y="120" text-anchor="middle" class="sm tm">(한국어 사전)</text>
+    <text x="306" y="140" text-anchor="middle" class="sm tm">품사를 붙여 나눈다</text>
+    <path class="ln" d="M416,101 L466,101" marker-end="url(#ar)"/>
+    <g class="sm mono">
+      <rect class="box-a" x="472" y="40" width="96" height="34" rx="6"/><text x="520" y="62" text-anchor="middle">검색/NNG</text>
+      <rect class="box-bad dash" x="574" y="40" width="70" height="34" rx="6"/><text x="609" y="62" text-anchor="middle">은/JX</text>
+      <rect class="box-a" x="472" y="84" width="96" height="34" rx="6"/><text x="520" y="106" text-anchor="middle">검색/NNG</text>
+      <rect class="box-bad dash" x="574" y="84" width="70" height="34" rx="6"/><text x="609" y="106" text-anchor="middle">을/JKO</text>
+      <rect class="box-a" x="472" y="128" width="96" height="34" rx="6"/><text x="520" y="150" text-anchor="middle">검색/NNG</text>
+      <rect class="box-bad dash" x="574" y="128" width="70" height="34" rx="6"/><text x="609" y="150" text-anchor="middle">이/JKS</text>
+    </g>
+    <path class="ln-ok" d="M650,101 L700,101" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="706" y="70" width="134" height="62" rx="10"/>
+    <text x="773" y="96" text-anchor="middle" class="sm">조사는 버리고</text>
+    <text x="773" y="118" text-anchor="middle" class="mono b">'검색'</text>
+    <text x="20" y="196" class="sm">세 어절이 모두 같은 단어 <tspan class="mono b">'검색'</tspan> 이 된다 → 검색어 "검색은" 도 '검색' 으로 바뀌어 같은 글을 찾는다 (FTS 의 english 어간 추출과 같은 역할).</text>
+    <text x="20" y="222" class="sm">PostgreSQL 에서는 <tspan class="mono b">textsearch_ko</tspan>(FTS 파서 확장) 또는 PGroonga 의 <tspan class="mono b">TokenMecab</tspan> 토크나이저로 쓸 수 있다.</text>
+    <text x="20" y="248" class="sm tm">NNG = 일반 명사, JX = 보조사, JKO = 목적격 조사, JKS = 주격 조사 (mecab-ko-dic 품사 표기, 개념 설명용 예시)</text>
+  </svg>
+  <figcaption>그림 5-6. 형태소 분석은 사전을 보고 어절을 "단어 + 조사" 로 나눈다. n-gram 과 달리 조사가 붙은 검색어도 정확히 처리한다.</figcaption>
+</figure>
+<table>
+  <thead><tr><th></th><th>n-gram (pg_bigm · PGroonga 기본)</th><th>형태소 분석 (textsearch_ko · TokenMecab)</th></tr></thead>
+  <tbody>
+    <tr><td>"검색은" 으로 검색</td><td>"검색은" 이 그대로 있는 글만 (2건)</td><td>'검색' 으로 바꿔 검색·검색을·검색이 글도 찾음</td></tr>
+    <tr><td>사전에 없는 말 (신조어·상품 코드)</td><td>글자만 같으면 찾는다</td><td>잘못 나눌 수 있다 — 사전 관리가 필요</td></tr>
+    <tr><td>너무 넓게 찾기</td><td>"검색" 이 "검색엔진" 에도 걸린다</td><td>단어 단위라 덜하다</td></tr>
+    <tr><td>설치</td><td>이 가이드 이미지에 포함</td><td>설치하지 않음 (아래)</td></tr>
+  </tbody>
+</table>
+<div class="callout warn">
+  <p><strong>이 가이드에서 형태소 분석을 설치하지 않는 이유</strong> — mecab-ko-dic(한국어 사전)과 <code>textsearch_ko</code> 는 Debian·PGDG apt 패키지가 없어
+  MeCab(한국어판)·사전·확장을 모두 소스에서 빌드해야 한다. 이미지 빌드가 길고 복잡해지며, 사전은 새 단어가 생길 때마다 관리해야 한다.
+  학습 목적에서는 n-gram 방식(pg_bigm·PGroonga)만으로도 "줄기 부분 일치" 라는 핵심을 확인할 수 있어, 형태소 분석은 소개만 한다.</p>
+</div>
+
+<h2><span class="step-no">③</span>실행할 SQL</h2>
+<p>
+  <code>pg_bigm</code>·PGroonga 는 공식 이미지에 없어 <code>docker/postgres/Dockerfile</code> 에서 설치한다 (pg_bigm 은 소스 빌드, PGroonga 는 Groonga apt 저장소).
+  이미 P1 까지 쓰던 DB 라면 먼저 이미지를 다시 빌드한다 — <strong>볼륨(데이터)은 그대로 유지된다</strong>.
+</p>
+<pre><code>docker compose up -d --build db
+docker compose ps                     # healthy 확인</code></pre>
+<p>
+  새 볼륨이면 <code>db/init/001_extensions.sql</code> 이 세 확장을 만들고, 기존 볼륨이면 05장 SQL 첫 부분의 <code>CREATE EXTENSION IF NOT EXISTS</code> 가 만든다.
+  파일 전체: <code>db/chapters/05_korean.sql</code>. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
+</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql</code></pre>
+<p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
+<p>핵심 부분:</p>
+<pre><code>-- 2글자: trgm 인덱스를 타더라도 모든 행이 후보가 되고 Recheck 에서 대부분 버려진다
+BEGIN;
+SET LOCAL enable_seqscan = off;
+EXPLAIN ANALYZE SELECT id FROM articles WHERE body LIKE '%검색%';
+COMMIT;
+
+-- pg_bigm 은 별도 연산자 없이 평범한 LIKE 를 인덱스로 처리한다 (gin_bigm_ops)
+CREATE INDEX IF NOT EXISTS articles_body_bigm_idx  ON articles USING gin (body  gin_bigm_ops);
+CREATE INDEX IF NOT EXISTS articles_title_bigm_idx ON articles USING gin (title gin_bigm_ops);
+
+-- 줄기만 넣으면 28건, 조사까지 넣으면 2건
+SELECT count(*) AS like_검색   FROM articles WHERE title LIKE '%검색%'   OR body LIKE '%검색%';
+SELECT count(*) AS like_검색은 FROM articles WHERE title LIKE '%검색은%' OR body LIKE '%검색은%';
+
+-- PGroonga: title·body 를 배열로 묶은 식 인덱스 하나로 두 컬럼을 함께 검색한다
+CREATE INDEX IF NOT EXISTS articles_pgroonga_idx ON articles USING pgroonga ((ARRAY[title, body]));
+SELECT id, title, pgroonga_score(tableoid, ctid) AS score
+FROM articles WHERE ARRAY[title, body] &amp;@~ '검색'
+ORDER BY score DESC, id LIMIT 5;
+
+-- 4방식 비교: 검색어별 건수
+SELECT w AS 검색어,
+       (SELECT count(*) FROM articles WHERE search_vector @@ plainto_tsquery('simple', w))       AS fts_simple,
+       (SELECT count(*) FROM articles WHERE w &lt;% title OR w &lt;% body)                            AS trgm_word_sim,
+       (SELECT count(*) FROM articles WHERE title LIKE '%' || w || '%' OR body LIKE '%' || w || '%') AS bigm_like,
+       (SELECT count(*) FROM articles WHERE ARRAY[title, body] &amp;@~ w)                           AS pgroonga
+FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', '포스트그래스']) AS w;</code></pre>
+<p>실행 결과에서 볼 곳:</p>
+<pre class="out"><code> Bitmap Heap Scan on articles  (actual time=0.352..0.395 rows=27.00 loops=1)
+   Recheck Cond: (body ~~ '%검색%'::text)
+   <span class="hl">Rows Removed by Index Recheck: 93</span>
+   ->  Bitmap Index Scan on articles_body_trgm_idx  (actual time=0.343..0.343 <span class="hl">rows=120.00</span> loops=1)
+
+ Bitmap Heap Scan on articles  (actual time=0.016..0.023 rows=27.00 loops=1)
+   ->  Bitmap Index Scan on articles_body_bigm_idx  (actual time=0.009..0.009 <span class="hl">rows=27.00</span> loops=1)
+
+ Index Scan using <span class="hl">articles_pgroonga_idx</span> on articles  (actual time=0.770..0.782 rows=28.00 loops=1)
+   Index Cond: (ARRAY[title, body] &amp;@~ '검색'::text)
+ Execution Time: 0.830 ms
+
+    검색어    | fts_simple | trgm_word_sim | bigm_like | pgroonga
+--------------+------------+---------------+-----------+----------
+ 검색         |         11 |            28 |        28 |       28
+ 검색은       |          2 |            28 |         2 |        2
+ 검색엔진     |          1 |             4 |         4 |        4
+ 노트북       |          4 |             8 |         8 |        8
+ 랩탑         |          3 |             4 |         4 |        4
+ 포스트그래스 |          0 |             3 |         1 |        1</code></pre>
+<p class="callout">위 실행 계획은 읽기 쉽도록 <code>cost=…</code>·Buffers 부분을 줄였다. 시간(ms)은 실행할 때마다 조금씩 다르다.</p>
+
+<h2><span class="step-no">④</span>playground 에서 해보기</h2>
+<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다. 실행 비교표에는 6방식이 모두 나오고, 결과는 최대 20건까지만 센다.</p>
+<ul class="try">
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=bigm&amp;target=articles">pg_bigm · 글 · "검색"</a> — 비교표에서 FTS 11건 vs pg_bigm·PGroonga 20건(최대치, 실제 28건). 결과에 "검색은·검색을·검색엔진" 글이 섞여 나온다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%EC%9D%80&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색은"</a> — 조사까지 넣으면 pg_bigm·PGroonga 도 2건. pg_trgm 만 20건(유사도)인 것도 확인한다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%20OR%20%EB%85%B8%ED%8A%B8%EB%B6%81&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색 OR 노트북"</a> — 쿼리 문법 OR. score(pgroonga_score) 순 정렬과 <code>Index Scan using articles_pgroonga_idx</code> 를 확인한다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — products 에는 PGroonga 인덱스가 없다: Seq Scan, 1초 이상, score 는 모두 0 (그림 5-5 의 빨간 경로).</li>
+</ul>
+
+<h2><span class="step-no">⑤</span>정리</h2>
+<table>
+  <thead><tr><th>문제</th><th>원인</th><th>이 장의 답</th></tr></thead>
+  <tbody>
+    <tr><td>"검색" 으로 "검색은" 글을 못 찾음</td><td>FTS simple 은 어절 통째로 단어</td><td>pg_bigm(LIKE)·PGroonga(&amp;@~) 로 줄기 부분 일치 — 11건 → 28건</td></tr>
+    <tr><td>"검색은" 으로 검색하면 2건</td><td>n-gram 은 글자 그대로 일치</td><td>검색어에서 조사를 뺀다 / 근본 해결은 형태소 분석(소개만)</td></tr>
+    <tr><td>2글자 검색어가 trgm 인덱스로 안 걸러짐</td><td>3글자 조각이 안 나옴</td><td>pg_bigm 인덱스 — 후보 120행 → 27행</td></tr>
+    <tr><td>점수로 정렬하고 싶음</td><td>LIKE 는 점수가 없음</td><td>pgroonga_score (인덱스 식 그대로) / 제목은 bigm_similarity</td></tr>
+    <tr><td>노트북 ↔ 랩탑</td><td>동의어</td><td>어느 방식도 해결하지 않는다 — 동의어 사전이 필요 (이 가이드 범위 밖)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>pg_bigm 은 기존 LIKE 쿼리를 그대로 두고 인덱스만 추가하고 싶을 때, PGroonga 는 쿼리 문법·점수까지 포함한 검색 엔진이 필요할 때 고른다.</li>
+  <li>설치 위치는 00장의 <a href="00-setup.html#ext-map">검색 확장 지도</a> 참고.</li>
+  <li>다음 단계(06장, P3 예정): 자동완성·오타 교정·패싯·페이지네이션 같은 실무 기능.</li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="04-ranking.html">← 이전: 04. 순위와 하이라이트</a>
+  <span class="disabled">다음: 06. 실무 기능 (P3, 06장 예정)</span>
+</nav>
+</main>
+</body>
+</html>

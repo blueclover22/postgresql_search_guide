@@ -33,6 +33,9 @@ SELECT show_trgm('검색');
 -- 그런데 LIKE '%검색%' 패턴에서는 앞뒤가 % 라 공백 조각을 쓸 수 없고,
 -- 2글자만으로는 온전한 3글자 조각이 하나도 나오지 않는다 → 인덱스가 후보를 거르지 못한다
 DROP INDEX IF EXISTS articles_body_trgm_idx;
+-- 다시 실행할 때 이전 실행의 bigm 인덱스(3절)가 남아 있으면 플래너가 그쪽을 고르므로 먼저 지운다
+DROP INDEX IF EXISTS articles_body_bigm_idx;
+DROP INDEX IF EXISTS articles_title_bigm_idx;
 CREATE INDEX IF NOT EXISTS articles_body_trgm_idx ON articles USING gin (body gin_trgm_ops);
 ANALYZE articles;
 
@@ -52,13 +55,14 @@ COMMIT;
 -- 2글자 단어 "검색" 도 온전한 조각 "검색" 을 가지므로 LIKE '%검색%' 을 인덱스로 거를 수 있다
 SELECT show_bigm('검색은');
 
-DROP INDEX IF EXISTS articles_body_bigm_idx;
-
--- 인덱스 없음: Seq Scan 으로 모든 행의 본문을 확인
+-- 인덱스 없음 (bigm 인덱스는 2절에서 지웠다): Seq Scan 으로 모든 행의 본문을 확인
 EXPLAIN ANALYZE SELECT id FROM articles WHERE body LIKE '%검색%';
 
 -- pg_bigm 은 별도 연산자 없이 평범한 LIKE 를 인덱스로 처리한다 (gin_bigm_ops)
 CREATE INDEX IF NOT EXISTS articles_body_bigm_idx ON articles USING gin (body gin_bigm_ops);
+-- title LIKE ... OR body LIKE ... 처럼 두 컬럼을 OR 로 찾으려면 두 컬럼 모두 인덱스가 있어야 한다
+-- (playground bigm 모드가 이 조건을 쓴다. 한쪽만 있으면 OR 전체가 Seq Scan 이 된다)
+CREATE INDEX IF NOT EXISTS articles_title_bigm_idx ON articles USING gin (title gin_bigm_ops);
 ANALYZE articles;
 
 -- 인덱스 있음 (120건이라 enable_seqscan = off 로 인덱스 경로를 확인)
@@ -66,6 +70,8 @@ ANALYZE articles;
 BEGIN;
 SET LOCAL enable_seqscan = off;
 EXPLAIN ANALYZE SELECT id FROM articles WHERE body LIKE '%검색%';
+-- 제목 인덱스까지 있으면 OR 조건도 두 인덱스를 BitmapOr 로 합쳐 처리한다
+EXPLAIN ANALYZE SELECT id FROM articles WHERE title LIKE '%검색%' OR body LIKE '%검색%';
 COMMIT;
 
 -- 조사가 붙은 "검색은" 도 그대로 부분 일치로 찾지만, LIKE 는 글자 그대로 일치라
@@ -141,7 +147,7 @@ RESET pg_trgm.word_similarity_threshold;
 SELECT c.relname AS index_name,
        pg_size_pretty(pg_relation_size(c.oid)) AS size
 FROM pg_class c
-WHERE c.relname IN ('articles_body_trgm_idx', 'articles_body_bigm_idx', 'articles_pgroonga_idx')
+WHERE c.relname IN ('articles_body_trgm_idx', 'articles_body_bigm_idx', 'articles_title_bigm_idx', 'articles_pgroonga_idx')
 ORDER BY c.relname;
 -- PGroonga 는 0 bytes 로 나온다: 실제 색인은 PostgreSQL 테이블 파일이 아니라
 -- 데이터베이스 디렉터리의 Groonga 파일(pgrn*)에 저장되기 때문이다.
