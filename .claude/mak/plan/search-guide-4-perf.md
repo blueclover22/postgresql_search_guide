@@ -41,7 +41,7 @@
   - 데이터는 products 와 같은 생성기로 100만 건을 넣는다 (`setseed` 고정).
   - **데이터 생성은 테이블이 비어 있을 때만** 한다. 그래서 08장 SQL 을 다시 실행해도 데이터를 다시 만들지 않는다.
   - 생성이 끝나면 `ANALYZE` 를 실행한다.
-- 07장의 `search_vector_syn` 은 `LIKE products` 에 함께 복사된다. 그 경우 그대로 둔다.
+- 07장의 `search_vector_syn` 은 `LIKE products` 에 함께 복사되지만 **지운다**. 남겨 두면 07장을 다시 실행할 때 `ko_search` 설정을 DROP 하다가 의존성 오류가 난다 (실측). 인덱스는 `EXCLUDING INDEXES` 로 복사하지 않는다.
   - **추정**: 07장 미실행 DB 에서는 복사되지 않는다. 벤치는 이 컬럼을 쓰지 않는다.
 
 ### 3.2 벤치 대상 (방식 × 인덱스)
@@ -56,6 +56,7 @@
 | pg_bigm | `description LIKE '%' \|\| $1 \|\| '%'` | GIN `description gin_bigm_ops` | 06 |
 | PGroonga | `ARRAY[name, description] &@~ $1` | PGroonga `(ARRAY[name, description])` | 06 |
 
+- 인덱스는 5개다. trgm GIN 은 ILIKE 와 `<%` 가, search_vector GIN 은 FTS 와 FTS+순위가 함께 쓴다. 이름은 `products_big_{name_pattern,name_trgm,search_vector,desc_bigm,pgroonga}_idx` 다.
 - 모든 쿼리는 `LIMIT 20` 을 붙인다. 화면은 건수(최대 20), 실행 시간, scan 노드, Buffers 를 보여 준다. 실제 일치 건수는 `count(*)` 를 따로 실행한다 (인덱스를 쓰는 경우에만).
 - **인덱스 전/후 비교 방법**: 화면에서 DDL 은 하지 않는다 (마스터 §3.4). 같은 `BEGIN READ ONLY` 트랜잭션 안에서 이렇게 실행한다.
   - "인덱스 끔": `SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off`
@@ -70,7 +71,7 @@
 | :--- | :--- |
 | 8-1 대량 데이터 | products_big 생성(비어 있을 때만) + ANALYZE, `\timing` 으로 생성 시간 표시, 테이블 크기 |
 | 8-2 인덱스 전 | 인덱스를 모두 DROP 한 상태에서 대표 쿼리 EXPLAIN ANALYZE (Seq Scan·시간) |
-| 8-3 인덱스 생성 | `SET maintenance_work_mem = '512MB'` (세션 한정, 이유 주석), 7개 인덱스 생성 시간(`\timing`)·크기(`pg_relation_size`; PGroonga 는 0 으로 나오므로 별도 설명) |
+| 8-3 인덱스 생성 | `SET maintenance_work_mem = '512MB'` (세션 한정, 이유 주석), 5개 인덱스 생성 시간(`\timing`)·크기(`pg_relation_size`; PGroonga 는 0 으로 나오므로 별도 설명) |
 | 8-4 인덱스 후 | 같은 쿼리 EXPLAIN ANALYZE 비교 |
 | 8-5 많이 일치할 때 | '무선' 처럼 수만 건이 일치하면 `ORDER BY ts_rank LIMIT 20` 도 일치한 행 전부의 점수를 계산·정렬한다. FTS(id 순) 와 시간 비교 |
 | 8-6 운영 | `pg_stat_user_indexes` 사용 횟수, `CREATE INDEX CONCURRENTLY` 예시(쓰기를 막지 않음, 트랜잭션 밖), `ANALYZE` 와 통계 |
@@ -125,7 +126,7 @@
 
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
-| 1 | 08장 SQL + 100만 건 | `-v ON_ERROR_STOP=1` 2회 연속 성공(2회째는 데이터 재생성 없음), `count(*)` = 1,000,000, 8-2 Seq Scan / 8-4 인덱스 scan, 7개 인덱스 생성 시간·크기 기록, 02~07장 재실행 영향 없음 | ⬜ todo |
+| 1 | 08장 SQL + 100만 건 | `-v ON_ERROR_STOP=1` 2회 연속 성공(2회째는 데이터 재생성 없음), `count(*)` = 1,000,000, 8-2 Seq Scan / 8-4 인덱스 scan, 5개 인덱스 생성 시간·크기 기록, 02~07장 재실행 영향 없음 | ✅ done |
 | 2 | bench 쿼리 모듈 + /bench | `tsc`·`pnpm lint`·`pnpm build` 통과. 7방식 각각 인덱스 사용/끔 측정이 응답한다. 15초 초과 쿼리는 중단 표시가 나고 화면은 정상이다. 미션 5개 ✅, `view=free` 동작. ego-browser 로 가로 넘침 0·라이트/다크 확인 | ⬜ todo |
 | 3 | 08장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 07→08 링크, 00·01 목차 카드, 홈·README 링크 | ⬜ todo |
 | 4 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0, 마스터 §5.0 P4 ✅ | ⬜ todo |
@@ -151,6 +152,10 @@
 
 ## 7. 가정 / 미검증 영역
 
-- **추정**: 100만 건 생성(생성 컬럼 tsvector 포함)은 1분 안팎, PGroonga 인덱스는 3~4 GB·수 분이다. Step 1 에서 실측해 고친다.
+- **확인 (Step 1 실측)**: 100만 건 생성은 INSERT 11~14초 + `VACUUM (ANALYZE)` 약 30초다 (ANALYZE 의 description 열 통계가 대부분). 힙 464 MB.
+  - PGroonga 인덱스는 3~4 GB·수 분이 아니라 **Groonga 파일 390 MB·5~6초**다. 다른 인덱스는 bigm 60 / B-tree 43 / trgm 35 / FTS GIN 26 MB, 생성 0.5~4.2초.
+  - 08장 실행 후 DB 크기는 177 MB → 1,217 MB 이고, 다시 실행해도 그대로다.
 - **추정**: `enable_*scan = off` 는 인덱스를 완전히 금지하지 않는다(비용만 크게 올린다). 다른 길이 없으면 플래너가 인덱스를 쓸 수 있다. 하지만 이 쿼리들은 Seq Scan 이 가능하므로 Seq Scan 이 선택된다. Step 2 에서 EXPLAIN 으로 확인한다.
+  - Step 1 확인: PGroonga 쿼리는 `READ ONLY` 트랜잭션 + 세 설정 off 에서 Parallel Seq Scan 으로 43.9초가 걸렸다. 나머지 방식은 Step 2 에서 확인한다.
 - **미검증**: PGroonga 의 `&@~` 를 인덱스 없이 Seq Scan 할 때 `statement_timeout` 으로 깔끔하게 취소되는지. Step 2 에서 확인한다.
+  - Step 1 확인 (psql): 5초·15초 모두 제때 "canceling statement due to statement timeout" 으로 취소되고 세션은 정상이다. 웹(pg Pool)에서의 동작은 Step 2 에서 확인한다.
