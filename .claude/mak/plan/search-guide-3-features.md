@@ -148,7 +148,7 @@
 ### 4.2 신규 파일
 
 - `web/app/_learn/mission-card.tsx`, `web/app/_learn/learn-block.tsx`, `web/app/_learn/view-tabs.tsx`
-- `web/app/features/{autocomplete,typo,facets,pagination}/page.tsx`, `web/app/features/autocomplete/suggest-box.tsx`(클라이언트)
+- `web/app/features/{autocomplete,typo,facets,pagination}/page.tsx`, `web/app/features/autocomplete/suggest-box.tsx`(클라이언트), `web/app/features/_shared.tsx`(4화면 공용 조각 — 구현 중 추가, 라우트 아님)
 - `web/app/api/suggest/route.ts`, `web/lib/features.ts`
 - `docker/postgres/tsearch_data/ko_synonym.syn`, `db/chapters/07_features.sql`, `docs/guide/07-features.html`
 
@@ -163,7 +163,7 @@
 | 1 | 공통 틀 + playground 재구성 | lint·build 통과. ego-browser 1280px 에서 가이드 칸 없음, 페이지·블록 가로 넘침 0. 미션 1→6 `[실행하기]` 마다 기대 건수 일치(28/11/2/3/2/비교표)와 "✅ 실행했다" 표시. 자유 검색 후에도 미션 유지. `view=free` 탭에서 미션 카드 없음·검색 후 탭 유지. 라이트/다크 확인 | ✅ done |
 | 2 | 이미지 + 07장 SQL | `docker compose up -d --build db` → healthy, 데이터 유지. `-v ON_ERROR_STOP=1` 2회 연속 성공. `to_tsvector('ko_search','랩탑')` = `'노트북'`. EXPLAIN 에 `product_terms` prefix 인덱스·keyset `(price,id)` 인덱스 사용 | ✅ done |
 | 3 | 쿼리 모듈 + `/api/suggest` | curl `/api/suggest?q=무` → JSON 후보·SQL·시간. 07장 SQL 전 상태 안내 메시지 확인(별도 DB 객체 DROP 없이 코드 경로 검토로 대체 가능) | ✅ done |
-| 4 | /features 4화면 | lint·build 통과. 각 페이지 200. ego-browser 로 화면별 미션 실행 결과 확인: 자동완성 후보, 노트븍→노트북 제안, 랩탑 동의어 건수 차이, 패싯 필터, OFFSET 50페이지와 keyset 시간·EXPLAIN | ⬜ todo |
+| 4 | /features 4화면 | lint·build 통과. 각 페이지 200. ego-browser 로 화면별 미션 실행 결과 확인: 자동완성 후보, 노트븍→노트북 제안, 랩탑 동의어 건수 차이, 패싯 필터, OFFSET 50페이지와 keyset 시간·EXPLAIN | ✅ done |
 | 5 | 07장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 06→07 링크, 홈 목록 07장, 홈·README /features 링크 | ⬜ todo |
 | 6 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0. 마스터 §5.0 P3 ✅ | ⬜ todo |
 
