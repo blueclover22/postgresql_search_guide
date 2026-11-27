@@ -17,19 +17,42 @@ pnpm install
 pnpm dev
 ```
 
-<http://localhost:3000> 에서 DB 연결 상태와 가이드 목록을 확인할 수 있습니다. 자세한 내용은 [00. 환경 세팅](docs/guide/00-setup.md) 을 참고하세요.
+<http://localhost:3000> 에서 DB 연결 상태와 가이드 목록을 확인할 수 있습니다. 자세한 내용은 [00. 환경 세팅](docs/guide/00-setup.html) 을 참고하세요.
+
+## 가이드 보기
+
+가이드는 `docs/guide/*.html` 에 있는 독립 HTML 문서입니다 (그림 위주, 외부 리소스 없음, 라이트/다크 모드 지원). 두 가지 방법으로 열 수 있습니다.
+
+- **파일로 직접 열기**: 브라우저에서 `docs/guide/00-setup.html` 을 엽니다 (예: `file:///C:/.../docs/guide/00-setup.html`). 앱을 띄우지 않아도 읽을 수 있습니다.
+- **앱에서 열기**: `pnpm dev` 실행 후 <http://localhost:3000/guide/00-setup.html>
+
+가이드 안의 "playground 에서 해보기" 링크는 `http://localhost:3000/playground?...` 로 연결되므로 앱이 실행 중이어야 열립니다.
+
+## 장별 실습 SQL
+
+`db/chapters/*.sql` 은 컨테이너의 `/chapters` 에 마운트되어 있습니다. 저장소 루트에서 실행합니다 (여러 번 실행해도 됩니다).
+
+```bash
+docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
+```
+
+> Windows Git Bash 에서는 `/chapters/...` 경로가 변환되어 실패하므로 `MSYS_NO_PATHCONV=1 docker compose exec ...` 처럼 앞에 붙이거나 PowerShell 에서 실행하세요.
+
+## playground
+
+<http://localhost:3000/playground> 에서 같은 검색어를 ILIKE / pg_trgm / FTS / FTS+순위·하이라이트 4가지 방식과 글(articles 120건) / 상품(products 10,000건) 대상으로 바꿔 가며 실행할 수 있습니다. 결과와 함께 실행 SQL·파라미터, `EXPLAIN (ANALYZE, BUFFERS)` 결과, 실행 시간이 표시됩니다.
 
 ## 챕터 로드맵
 
-> 현재 상태: **P0(뼈대)** — 00장만 작성되어 있습니다. 나머지 장은 이후 단계에서 추가됩니다.
+> 현재 상태: **P0(뼈대) 완료, P1(기본·FTS) 완료** — 00~04장과 playground 가 작성되어 있습니다. 05장부터는 이후 단계에서 추가됩니다.
 
 | 장 | 주제 | 상태 |
 | :--- | :--- | :--- |
 | 00 | 환경 세팅 | 작성됨 |
-| 01 | `LIKE` / `ILIKE` 기본 검색 | 예정 |
-| 02 | `pg_trgm` 유사도 검색 | 예정 |
-| 03 | 전문 검색(FTS) 기초 | 예정 |
-| 04 | 랭킹과 하이라이트 | 예정 |
+| 01 | `LIKE` / `ILIKE` 기본 검색 | 작성됨 |
+| 02 | `pg_trgm` 유사도 검색 | 작성됨 |
+| 03 | 전문 검색(FTS) 기초 | 작성됨 |
+| 04 | 랭킹과 하이라이트 | 작성됨 |
 | 05 | 한국어 검색 | 예정 |
 | 06 | 실무 기능 (자동완성·오타 교정·패싯·페이지네이션) | 예정 |
 | 07 | 성능과 운영 | 예정 |
@@ -41,9 +64,10 @@ pnpm dev
 ├── compose.yaml           # Postgres 서비스 정의
 ├── .env.example           # compose 용 환경변수 예시
 ├── docker/postgres/       # Postgres 커스텀 이미지 (Dockerfile)
-├── db/init/               # 최초 기동 시 실행되는 SQL
-├── docs/guide/            # 가이드 문서 (Markdown)
+├── db/init/               # 최초 기동 시 실행되는 SQL (확장, 테이블, 샘플 데이터)
+├── db/chapters/           # 장별 실습 SQL (01~04)
+├── docs/guide/            # 가이드 문서 (HTML + guide.css)
 └── web/                   # Next.js 앱
-    ├── app/               # 화면 (홈, /guide/[slug])
-    └── lib/               # DB 연결, 가이드 로더
+    ├── app/               # 화면 (홈, /playground, /guide/[file] 원본 전달)
+    └── lib/               # DB 연결, 가이드 로더, playground 쿼리
 ```

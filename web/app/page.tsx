@@ -70,14 +70,28 @@ export default function Home() {
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">가이드</h2>
         <ul className="list-disc pl-6">
-          {guides.map((slug) => (
-            <li key={slug}>
-              <Link href={`/guide/${slug}`} className="text-blue-600 underline">
-                {slug}
-              </Link>
+          {guides.map((guide) => (
+            <li key={guide.file}>
+              {/* Route Handler 가 HTML 원본을 응답하므로 클라이언트 이동(Link) 대신 일반 링크를 쓴다 */}
+              <a
+                href={`/guide/${guide.file}`}
+                className="text-blue-600 underline dark:text-blue-400"
+              >
+                {guide.title}
+              </a>
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">실습</h2>
+        <p>
+          <Link href="/playground" className="text-blue-600 underline dark:text-blue-400">
+            playground
+          </Link>{" "}
+          — ILIKE / pg_trgm / FTS / FTS+순위 4가지 검색 방식을 같은 검색어로 비교한다.
+        </p>
       </section>
     </main>
   );

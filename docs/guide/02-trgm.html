@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02. pg_trgm — 3글자 조각으로 찾는 유사도 검색</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="01-like.html">← 이전: 01. LIKE 검색</a>
+  <a href="03-fts.html">다음: 03. 전문 검색 →</a>
+</nav>
+
+<h1>02. pg_trgm — 3글자 조각으로 찾는 유사도 검색</h1>
+<p class="lead">
+  01장의 <code>LIKE '%검색%'</code> 은 인덱스를 쓰지 못했고, 한 글자만 틀려도(포스트<strong>그래</strong>스) 찾지 못했다.
+  <code>pg_trgm</code> 은 문자열을 <strong>3글자 조각(trigram)</strong>으로 잘라 비교한다. 조각이 많이 겹치면 "비슷하다"고 보고, 조각마다 색인을 만들어 부분 일치도 빠르게 찾는다.
+</p>
+
+<h2><span class="step-no">①</span>한 장 개념 그림 — 단어를 3글자 조각으로 자른다</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 260" role="img" aria-labelledby="fig21-t">
+    <title id="fig21-t">"검색어" 를 trigram 4개로 분해</title>
+    <text x="20" y="30" class="sm tm">1) 앞에 공백 2개, 뒤에 공백 1개를 붙인다 (␣ = 공백)</text>
+    <g class="lg">
+      <rect class="box dash" x="250" y="44" width="56" height="50" rx="6"/><text x="278" y="77" text-anchor="middle" class="tm">␣</text>
+      <rect class="box dash" x="310" y="44" width="56" height="50" rx="6"/><text x="338" y="77" text-anchor="middle" class="tm">␣</text>
+      <rect class="box-a" x="370" y="44" width="56" height="50" rx="6"/><text x="398" y="77" text-anchor="middle">검</text>
+      <rect class="box-a" x="430" y="44" width="56" height="50" rx="6"/><text x="458" y="77" text-anchor="middle">색</text>
+      <rect class="box-a" x="490" y="44" width="56" height="50" rx="6"/><text x="518" y="77" text-anchor="middle">어</text>
+      <rect class="box dash" x="550" y="44" width="56" height="50" rx="6"/><text x="578" y="77" text-anchor="middle" class="tm">␣</text>
+    </g>
+    <text x="20" y="124" class="sm tm">2) 3칸 창을 한 칸씩 밀며 자른다</text>
+    <path class="ln-a" d="M252,104 L252,112 L424,112 L424,104"/>
+    <path class="ln-ok" d="M312,118 L312,126 L484,126 L484,118"/>
+    <path class="ln-a" d="M372,132 L372,140 L544,140 L544,132"/>
+    <path class="ln-ok" d="M432,146 L432,154 L604,154 L604,146"/>
+    <text x="20" y="196" class="sm tm">3) 조각 4개</text>
+    <g class="lg mono">
+      <rect class="box-a" x="160" y="172" width="130" height="46" rx="8"/><text x="225" y="202" text-anchor="middle">␣␣검</text>
+      <rect class="box-ok" x="310" y="172" width="130" height="46" rx="8"/><text x="375" y="202" text-anchor="middle">␣검색</text>
+      <rect class="box-a" x="460" y="172" width="130" height="46" rx="8"/><text x="525" y="202" text-anchor="middle">검색어</text>
+      <rect class="box-ok" x="610" y="172" width="130" height="46" rx="8"/><text x="675" y="202" text-anchor="middle">색어␣</text>
+    </g>
+    <text x="450" y="246" text-anchor="middle" class="sm tm">글자 단위로 자르므로 조사·띄어쓰기를 몰라도 "비슷한 정도"를 계산할 수 있다</text>
+  </svg>
+  <figcaption>그림 2-1. <code>show_trgm('검색어')</code> 가 만드는 조각. 영문 <code>'cat'</code> 은 <code>{"  c"," ca","at ",cat}</code> 처럼 글자로 보이고, 한글 조각은 내부적으로 해시값(<code>0x2c2491</code> …)으로 표시된다.</figcaption>
+</figure>
+
+<h2><span class="step-no">②</span>단계별 도식</h2>
+
+<h3>2-1. similarity — 겹친 조각의 비율</h3>
+<p>두 문자열의 조각을 비교해 <strong>공통 조각 수 ÷ 전체 조각 수(합집합)</strong>를 계산한다. 0 이면 완전히 다르고 1 이면 같다.</p>
+<p><strong>포스트그레스</strong> (7조각)</p>
+<div class="chips">
+  <span class="chip same">␣␣포</span><span class="chip same">␣포스</span><span class="chip same">포스트</span><span class="chip same">스트그</span><span class="chip diff">트그레</span><span class="chip diff">그레스</span><span class="chip diff">레스␣</span>
+</div>
+<p><strong>포스트그래스</strong> (7조각, 오타)</p>
+<div class="chips">
+  <span class="chip same">␣␣포</span><span class="chip same">␣포스</span><span class="chip same">포스트</span><span class="chip same">스트그</span><span class="chip diff">트그래</span><span class="chip diff">그래스</span><span class="chip diff">래스␣</span>
+</div>
+<figure class="fig">
+  <svg viewBox="0 0 860 210" role="img" aria-labelledby="fig22-t">
+    <title id="fig22-t">similarity 계산과 문턱값</title>
+    <text x="20" y="34" class="lg">similarity = <tspan class="tok">공통 4</tspan> ÷ (7 + 7 − 4 = <tspan class="ta">합집합 10</tspan>) = <tspan class="b">0.4</tspan></text>
+    <!-- 눈금 -->
+    <path class="ln" d="M60,120 L820,120"/>
+    <g class="sm tm">
+      <text x="60" y="150" text-anchor="middle">0</text>
+      <text x="212" y="150" text-anchor="middle">0.2</text>
+      <text x="364" y="150" text-anchor="middle">0.4</text>
+      <text x="516" y="150" text-anchor="middle">0.6</text>
+      <text x="668" y="150" text-anchor="middle">0.8</text>
+      <text x="820" y="150" text-anchor="middle">1</text>
+    </g>
+    <rect class="box-ok" x="288" y="108" width="532" height="24" rx="4" opacity="0.5"/>
+    <path class="ln-ok" d="M288,96 L288,160"/>
+    <text x="288" y="178" text-anchor="middle" class="sm tok b">기본 문턱 0.3</text>
+    <path class="ln-bad dash" d="M440,96 L440,160"/>
+    <text x="440" y="178" text-anchor="middle" class="sm tbad b">0.5 로 올리면</text>
+    <circle class="bar-a" cx="364" cy="120" r="9"/>
+    <text x="364" y="88" text-anchor="middle" class="sm ta b">포스트그레스 vs 포스트그래스 = 0.4</text>
+    <circle class="bar-m" cx="60" cy="120" r="7"/>
+    <text x="60" y="88" text-anchor="middle" class="sm tm">vs 데이터베이스 = 0</text>
+    <text x="20" y="202" class="sm"><tspan class="mono">'포스트그레스' % '포스트그래스'</tspan> → 기본(0.3)에서 <tspan class="tok b">t</tspan>, 0.5 에서 <tspan class="tbad b">f</tspan></text>
+  </svg>
+  <figcaption>그림 2-2. <code>%</code> 연산자는 similarity 가 <code>pg_trgm.similarity_threshold</code>(기본 0.3) 이상이면 참이다.</figcaption>
+</figure>
+
+<h3>2-2. word_similarity — 긴 본문에서는 "가장 닮은 구간"과 비교</h3>
+<p>
+  <code>similarity</code> 는 본문 <em>전체</em>의 조각과 비교하므로 긴 글에서는 점수가 아주 낮다. <code>word_similarity(검색어, 본문)</code> 은 본문 안에서 검색어와 가장 닮은 구간만 보고,
+  "검색어의 조각 중 몇 개가 그 구간에 있는가"를 센다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 250" role="img" aria-labelledby="fig23-t">
+    <title id="fig23-t">similarity 와 word_similarity 비교</title>
+    <rect class="box" x="20" y="16" width="820" height="56" rx="8"/>
+    <text x="34" y="40" class="sm">2번 글 본문: "Docker 를 쓰면 <tspan class="ta b">포스트그레스</tspan> 설치가 명령 한 줄로 끝난다. 컨테이너를 지우고 다시 만들면</text>
+    <text x="34" y="60" class="sm">데이터베이스도 처음 상태로 돌아간다. 실습 환경으로는 이만한 방법이 없다."</text>
+    <text x="20" y="102" class="sm tm">검색어 "포스트그래스" 와 비교한 점수</text>
+    <text x="20" y="134" class="sm mono">similarity</text>
+    <rect class="bar-m" x="190" y="118" width="25" height="24" rx="3"/>
+    <text x="224" y="136" class="sm b">0.042</text>
+    <text x="290" y="136" class="sm tm">본문 전체 조각(약 90개)과 비교 — 공통은 4개뿐</text>
+    <text x="20" y="176" class="sm mono">word_similarity</text>
+    <rect class="bar-a" x="190" y="160" width="343" height="24" rx="3"/>
+    <text x="542" y="178" class="sm b">0.571 ≈ 4 ÷ 7</text>
+    <text x="660" y="178" class="sm tm">검색어 조각 7개 중 4개</text>
+    <path class="ln-bad dash" d="M550,154 L550,196"/>
+    <text x="550" y="214" text-anchor="middle" class="sm tbad">기본 문턱 0.6</text>
+    <path class="ln-ok dash" d="M490,154 L490,196"/>
+    <text x="490" y="234" text-anchor="middle" class="sm tok">playground 문턱 0.5</text>
+  </svg>
+  <figcaption>그림 2-3. 0.571 은 기본 문턱(0.6)에 못 미쳐 <code>&lt;%</code> 로 찾지 못한다. 문턱을 0.5 로 내리면 찾는다 (playground trgm 모드도 0.5 사용).</figcaption>
+</figure>
+<table>
+  <thead><tr><th>글</th><th>본문에 있는 형태</th><th>similarity</th><th>word_similarity</th></tr></thead>
+  <tbody>
+    <tr><td>7 · 오타에 강한 검색 만들기</td><td>포스트그래스<strong>로</strong> (오타 그대로)</td><td>0.067</td><td><strong>0.857</strong> — 조각 7개 중 <code>래스␣</code> 만 빠짐 (6/7)</td></tr>
+    <tr><td>1 · PostgreSQL 전문 검색 입문</td><td>포스트그레스</td><td>0.038</td><td>0.571</td></tr>
+    <tr><td>2 · 포스트그레스 설치를 Docker 로 끝내기</td><td>포스트그레스</td><td>0.042</td><td>0.571</td></tr>
+  </tbody>
+</table>
+<p><code>'포스트그래스' &lt;% body</code> 건수: 기본 문턱 0.6 → <strong>1건</strong>, 0.5 → <strong>3건</strong>.</p>
+
+<h3>2-3. GIN 역색인 — "조각 → 그 조각이 들어 있는 행" 목록</h3>
+<p>
+  책 뒤의 "찾아보기"처럼, 조각마다 그 조각이 들어 있는 행 번호를 모아 둔 것이 <strong>GIN(Generalized Inverted iNdex) 역색인</strong>이다.
+  <code>'%이어폰%'</code> 을 찾을 때 10,000행을 다 읽지 않고, 패턴에서 뽑은 조각의 목록만 펼쳐 본다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 330" role="img" aria-labelledby="fig24-t">
+    <title id="fig24-t">trigram GIN 역색인 조회 흐름</title>
+    <!-- 질의 -->
+    <rect class="box-v" x="20" y="120" width="150" height="70" rx="10"/>
+    <text x="95" y="148" text-anchor="middle" class="b mono">ILIKE</text>
+    <text x="95" y="172" text-anchor="middle" class="b mono">'%이어폰%'</text>
+    <path class="ln" d="M170,155 L218,155" marker-end="url(#ar)"/>
+    <text x="160" y="118" class="sm tm">조각 뽑기</text>
+    <rect class="box-ok" x="224" y="132" width="90" height="46" rx="8"/>
+    <text x="269" y="161" text-anchor="middle" class="mono b">이어폰</text>
+    <path class="ln" d="M314,155 L350,155" marker-end="url(#ar)"/>
+    <!-- 색인 -->
+    <rect class="box dash" x="356" y="16" width="300" height="290" rx="10"/>
+    <text x="506" y="38" text-anchor="middle" class="sm tm">GIN 인덱스 products_name_trgm_idx</text>
+    <g class="sm mono">
+      <rect class="box" x="372" y="52" width="88" height="34" rx="5"/><text x="416" y="74" text-anchor="middle">␣노트</text>
+      <text x="472" y="74">→ 3, 18, 41, …</text>
+      <rect class="box" x="372" y="94" width="88" height="34" rx="5"/><text x="416" y="116" text-anchor="middle">무선␣</text>
+      <text x="472" y="116">→ 2, 7, 25, …</text>
+      <rect class="box-ok" x="372" y="136" width="88" height="34" rx="5"/><text x="416" y="158" text-anchor="middle" class="b">이어폰</text>
+      <text x="472" y="158" class="tok b">→ 7, 25, 96, … (343)</text>
+      <rect class="box" x="372" y="178" width="88" height="34" rx="5"/><text x="416" y="200" text-anchor="middle">어폰␣</text>
+      <text x="472" y="200">→ 7, 25, 96, …</text>
+      <rect class="box" x="372" y="220" width="88" height="34" rx="5"/><text x="416" y="242" text-anchor="middle">키보드</text>
+      <text x="472" y="242">→ 11, 52, …</text>
+      <text x="416" y="282" text-anchor="middle">⋮</text>
+    </g>
+    <path class="ln" d="M656,155 L700,155" marker-end="url(#ar)"/>
+    <rect class="box-a" x="706" y="96" width="140" height="60" rx="8"/>
+    <text x="776" y="122" text-anchor="middle" class="sm b">후보 행만 읽기</text>
+    <text x="776" y="142" text-anchor="middle" class="sm">Bitmap Heap Scan</text>
+    <path class="ln" d="M776,156 L776,186" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="706" y="192" width="140" height="60" rx="8"/>
+    <text x="776" y="218" text-anchor="middle" class="sm b">원래 조건 재확인</text>
+    <text x="776" y="238" text-anchor="middle" class="sm">Recheck Cond</text>
+    <text x="20" y="250" class="sm tm">행 번호는 예시다.</text>
+    <text x="20" y="270" class="sm tm">조각이 들어 있어도 실제 문자열과</text>
+    <text x="20" y="290" class="sm tm">맞는지는 마지막에 다시 확인한다.</text>
+  </svg>
+  <figcaption>그림 2-4. trigram GIN 역색인. 조각으로 후보를 좁힌 뒤(Bitmap Index Scan), 후보 행만 읽어 조건을 재확인한다.</figcaption>
+</figure>
+<figure class="fig">
+  <svg viewBox="0 0 860 120" role="img" aria-labelledby="fig25-t">
+    <title id="fig25-t">trigram 인덱스 전후 실행 시간</title>
+    <text x="20" y="22" class="sm tm">name ILIKE '%이어폰%' 실행 시간 (ms) · products 10,000건 · 343건 일치</text>
+    <text x="20" y="62" class="sm">인덱스 없음 (Seq Scan)</text>
+    <rect class="bar-bad" x="230" y="46" width="540" height="24" rx="3"/>
+    <text x="778" y="64" class="sm b">4.254</text>
+    <text x="20" y="102" class="sm">GIN gin_trgm_ops</text>
+    <rect class="bar-ok" x="230" y="86" width="41" height="24" rx="3"/>
+    <text x="280" y="104" class="sm b">0.324  (Bitmap Index Scan)</text>
+  </svg>
+  <figcaption>그림 2-5. 01장의 B-tree 로는 불가능했던 부분 일치가 인덱스를 탄다. 오타 검색(<code>%</code> 연산자)도 같은 인덱스를 쓴다.</figcaption>
+</figure>
+
+<h3>2-4. 함정: OR 로 묶은 컬럼 중 하나라도 인덱스가 없으면 전체 탐색</h3>
+<p>
+  playground 의 trgm 모드는 상품의 <strong>이름(name) 또는 설명(description)</strong> 어디든 비슷하면 찾는다
+  (<code>$1 &lt;% name OR $1 &lt;% description</code>). 그런데 이 장에서 만든 trigram 인덱스는 <code>name</code> 에만 있다.
+  OR 은 "둘 중 하나만 맞아도" 이므로, description 쪽 후보를 인덱스로 고를 수 없으면 결국 모든 행을 읽어야 한다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 300" role="img" aria-labelledby="fig26-t">
+    <title id="fig26-t">OR 조건에서 한쪽 컬럼에 인덱스가 없을 때의 실행 계획</title>
+    <rect class="box-v" x="20" y="110" width="210" height="80" rx="10"/>
+    <text x="125" y="140" text-anchor="middle" class="sm mono">'이어펀' &lt;% name</text>
+    <text x="125" y="160" text-anchor="middle" class="sm b">OR</text>
+    <text x="125" y="180" text-anchor="middle" class="sm mono">'이어펀' &lt;% description</text>
+    <path class="ln" d="M230,130 L290,70" marker-end="url(#ar)"/>
+    <path class="ln" d="M230,170 L290,220" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="296" y="36" width="240" height="64" rx="8"/>
+    <text x="416" y="62" text-anchor="middle" class="sm b">name</text>
+    <text x="416" y="84" text-anchor="middle" class="sm tok">GIN products_name_trgm_idx 있음</text>
+    <rect class="box-bad" x="296" y="190" width="240" height="64" rx="8"/>
+    <text x="416" y="216" text-anchor="middle" class="sm b">description</text>
+    <text x="416" y="238" text-anchor="middle" class="sm tbad">인덱스 없음</text>
+    <path class="ln" d="M536,68 L600,128" marker-end="url(#ar)"/>
+    <path class="ln-bad" d="M536,222 L600,170" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="606" y="110" width="234" height="80" rx="10"/>
+    <text x="723" y="138" text-anchor="middle" class="sm b">플래너: 한쪽을 인덱스로 못 고름</text>
+    <text x="723" y="160" text-anchor="middle" class="sm tbad b">→ Seq Scan (10,000행 전부)</text>
+    <text x="723" y="180" text-anchor="middle" class="sm">약 75 ms</text>
+    <text x="20" y="284" class="sm">해결: description 에도 <tspan class="mono">gin_trgm_ops</tspan> 인덱스를 만들면 두 인덱스 결과를 합치는 <tspan class="mono b">BitmapOr</tspan> 로 바뀐다 (약 1.4 ms).</text>
+  </svg>
+  <figcaption>그림 2-6. OR 의 한쪽이라도 인덱스로 후보를 못 고르면, 다른 쪽 인덱스도 쓰지 못하고 전체 탐색으로 돌아간다. 시간은 측정마다 다르다.</figcaption>
+</figure>
+<p>직접 확인한 실행 계획 (products, 문턱 0.5):</p>
+<pre class="out"><code>-- name OR description (playground 와 같은 조건)
+ <span class="hl">Seq Scan on products</span>  (actual time=0.519..75.148 rows=343.00 loops=1)
+   Filter: (('이어펀'::text &lt;% name) OR ('이어펀'::text &lt;% description))
+   Rows Removed by Filter: 9657
+ Execution Time: 75.414 ms
+
+-- name 만
+   ->  <span class="hl">Bitmap Index Scan on products_name_trgm_idx</span>  (actual time=0.070..0.071 rows=343.00 loops=1)
+         Index Cond: (name %&gt; '이어펀'::text)
+ Execution Time: 0.897 ms</code></pre>
+<p>고치는 방법은 두 가지다 — 검색 범위와 인덱스 비용 중 무엇을 택할지의 문제다.</p>
+<table>
+  <thead><tr><th>방법</th><th>실행 계획</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>description 에도 인덱스 추가<br><code>CREATE INDEX ON products USING gin (description gin_trgm_ops);</code></td><td>BitmapOr (두 인덱스 합치기)</td><td>인덱스 저장 공간·쓰기 비용 증가</td></tr>
+    <tr><td>name 만 검색 (<code>WHERE $1 &lt;% name</code>)</td><td>Bitmap Index Scan</td><td>설명에만 있는 단어는 못 찾음</td></tr>
+  </tbody>
+</table>
+<p class="callout">playground 는 이 차이를 보여 주려고 일부러 <code>name OR description</code> 그대로 둔다. 위 인덱스를 직접 만들어 보고 playground 의 EXPLAIN 이 바뀌는지 확인해도 좋다. 확인 후에는 <code>DROP INDEX products_description_idx;</code> 로 지운다 (이름을 생략하고 만들면 이 이름이 붙는다 — <code>\di</code> 로 확인).</p>
+
+<h2><span class="step-no">③</span>실행할 SQL</h2>
+<p>파일 전체: <code>db/chapters/02_trgm.sql</code>. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/02_trgm.sql</code></pre>
+<p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
+<p>핵심 부분:</p>
+<pre><code>-- '검색어' → "  검", " 검색", "검색어", "색어 " 4개
+SELECT show_trgm('검색어');
+
+-- 공통 조각 수 / 전체 조각 수(합집합)
+SELECT similarity('포스트그레스', '포스트그래스') AS typo,     -- 오타: 한 글자 다름
+       similarity('포스트그레스', '데이터베이스') AS other;   -- 전혀 다른 단어
+
+-- a % b 는 similarity(a, b) >= pg_trgm.similarity_threshold (기본 0.3) 이면 참
+SHOW pg_trgm.similarity_threshold;
+SELECT '포스트그레스' % '포스트그래스' AS is_similar;
+SET pg_trgm.similarity_threshold = 0.5;
+SELECT '포스트그레스' % '포스트그래스' AS is_similar_at_05;
+RESET pg_trgm.similarity_threshold;
+
+-- <% 연산자: word_similarity >= pg_trgm.word_similarity_threshold (기본 0.6)
+SELECT count(*) AS default_06 FROM articles WHERE '포스트그래스' <% body;
+SET pg_trgm.word_similarity_threshold = 0.5;
+SELECT count(*) AS at_05 FROM articles WHERE '포스트그래스' <% body;
+RESET pg_trgm.word_similarity_threshold;
+
+-- trigram 마다 그 조각이 들어 있는 행 목록을 저장하는 역색인
+CREATE INDEX IF NOT EXISTS products_name_trgm_idx ON products USING gin (name gin_trgm_ops);
+ANALYZE products;
+
+EXPLAIN ANALYZE
+SELECT id, name FROM products WHERE name ILIKE '%이어폰%';
+
+-- 오타 검색(% 연산자)도 같은 인덱스를 쓴다: '이어펀' 은 '이어폰' 의 오타
+EXPLAIN ANALYZE
+SELECT id, name, similarity(name, '무선 이어펀') AS sim
+FROM products
+WHERE name % '무선 이어펀'
+ORDER BY sim DESC
+LIMIT 10;</code></pre>
+<p>실행 결과에서 볼 곳:</p>
+<pre class="out"><code> typo | other
+------+-------
+  0.4 |     0
+
+ Bitmap Heap Scan on products  (cost=13.87..427.12 rows=202 width=33) (actual time=0.047..0.305 rows=343.00 loops=1)
+   Recheck Cond: (name ~~* '%이어폰%'::text)
+   ->  <span class="hl">Bitmap Index Scan on products_name_trgm_idx</span>  (cost=0.00..13.82 rows=202 width=0) (actual time=0.026..0.026 rows=343.00 loops=1)
+         Index Cond: (name ~~* '%이어폰%'::text)
+ Execution Time: 0.324 ms</code></pre>
+<div class="callout">
+  <p>01장 SQL 은 비교를 위해 이 장의 trigram 인덱스를 지운다. 01장을 다시 실행했다면 이 장도 다시 실행해 인덱스를 만든다.</p>
+</div>
+
+<h2><span class="step-no">④</span>playground 에서 해보기</h2>
+<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다.</p>
+<ul class="try">
+  <li><a href="http://localhost:3000/playground?q=%ED%8F%AC%EC%8A%A4%ED%8A%B8%EA%B7%B8%EB%9E%98%EC%8A%A4&amp;mode=trgm&amp;target=articles">pg_trgm · 글 · "포스트그래스"</a> — 오타로 검색해도 "포스트그레스" 가 들어 있는 글이 점수(score) 순으로 나온다.</li>
+  <li><a href="http://localhost:3000/playground?q=%ED%8F%AC%EC%8A%A4%ED%8A%B8%EA%B7%B8%EB%9E%98%EC%8A%A4&amp;mode=ilike&amp;target=articles">ILIKE · 글 · "포스트그래스"</a> — 같은 검색어를 ILIKE 로: 오타가 그대로 적힌 글 1건만 나온다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EC%9D%B4%EC%96%B4%ED%8E%80&amp;mode=trgm&amp;target=products">pg_trgm · 상품 · "이어펀"</a> — 오타 "이어펀" 으로 이어폰 상품을 찾는다. 화면 아래 EXPLAIN 에서 <code>Seq Scan</code> 과 수십 ms 의 실행 시간을 확인한다 — name 에 인덱스가 있어도 OR 로 묶인 description 에 인덱스가 없어서다 (그림 2-6).</li>
+</ul>
+
+<h2><span class="step-no">⑤</span>정리</h2>
+<table>
+  <thead><tr><th>도구</th><th>하는 일</th><th>문턱값 설정 (기본)</th></tr></thead>
+  <tbody>
+    <tr><td><code>show_trgm(s)</code></td><td>조각 목록 보기</td><td>—</td></tr>
+    <tr><td><code>similarity(a, b)</code> / <code>a % b</code></td><td>문자열 전체끼리 조각 겹침 비율</td><td><code>pg_trgm.similarity_threshold</code> (0.3)</td></tr>
+    <tr><td><code>word_similarity(q, s)</code> / <code>q &lt;% s</code></td><td>긴 문자열 안의 가장 닮은 구간과 비교</td><td><code>pg_trgm.word_similarity_threshold</code> (0.6)</td></tr>
+    <tr><td>GIN <code>gin_trgm_ops</code></td><td><code>LIKE/ILIKE '%…%'</code>, <code>%</code>, <code>&lt;%</code> 를 인덱스로</td><td>—</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>LIKE 와 달리 "얼마나 비슷한가"를 숫자로 준다 → 오타 허용, 유사도 순 정렬.</li>
+  <li>여러 컬럼을 OR 로 검색하면 <strong>모든 컬럼에 인덱스가 있어야</strong> 인덱스를 탄다. 하나라도 없으면 Seq Scan.</li>
+  <li>하지만 단어의 의미는 모른다. "노트북"과 "랩탑"은 조각이 하나도 겹치지 않는다.</li>
+  <li>다음 장: 문서를 <strong>단어</strong> 단위로 다루는 전문 검색(FTS).</li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="01-like.html">← 이전: 01. LIKE 검색</a>
+  <a href="03-fts.html">다음: 03. 전문 검색 →</a>
+</nav>
+</main>
+</body>
+</html>

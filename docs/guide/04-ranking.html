@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04. 검색 결과 순위(ts_rank)와 하이라이트(ts_headline)</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="03-fts.html">← 이전: 03. 전문 검색</a>
+  <span class="disabled">다음: 05. 한국어 검색 (P2 예정)</span>
+</nav>
+
+<h1>04. 검색 결과 순위(ts_rank)와 하이라이트(ts_headline)</h1>
+<p class="lead">
+  03장의 <code>@@</code> 는 "맞다/아니다"만 알려 준다. "검색"으로 찾으면 11건이 맞는데, 무엇을 맨 위에 보여 줄까?
+  <code>ts_rank</code> 는 단어가 <strong>어디에(제목/본문), 얼마나 자주</strong> 나왔는지로 점수를 매기고, <code>ts_headline</code> 은 결과 본문에서 찾은 단어를 강조해 잘라 보여 준다.
+</p>
+
+<h2><span class="step-no">①</span>한 장 개념 그림 — 제목에 나오면 점수가 높다</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 330" role="img" aria-labelledby="fig41-t">
+    <title id="fig41-t">검색어 검색의 ts_rank 순위</title>
+    <text x="20" y="22" class="sm tm"><tspan class="mono">to_tsquery('simple', '검색')</tspan> 결과를 ts_rank 높은 순으로 (articles)</text>
+    <g class="sm">
+      <text x="20" y="58">1 · <tspan class="b">PostgreSQL 전문 검색 입문</tspan></text>
+      <rect class="bar-a" x="300" y="42" width="487" height="22" rx="3"/><text x="795" y="58" class="b">0.6957</text>
+      <text x="20" y="94">19 · <tspan class="b">검색 결과 순위 매기기</tspan></text>
+      <rect class="bar-a" x="300" y="78" width="468" height="22" rx="3"/><text x="776" y="94" class="b">0.6687</text>
+      <text x="20" y="130">7 · <tspan class="b">오타에 강한 검색 만들기</tspan></text>
+      <rect class="bar-a" x="300" y="114" width="426" height="22" rx="3"/><text x="734" y="130" class="b">0.6079</text>
+      <text x="20" y="166">10 · <tspan class="b">스마트폰 앱의 검색 기능</tspan></text>
+      <rect class="bar-a" x="300" y="150" width="426" height="22" rx="3"/><text x="734" y="166" class="b">0.6079</text>
+      <text x="20" y="190" class="tm">⋮ (같은 점수 4건 더)</text>
+      <text x="20" y="226">6 · LIKE 검색의 함정</text>
+      <rect class="bar-m" x="300" y="210" width="170" height="22" rx="3"/><text x="478" y="226" class="b">0.2432</text>
+      <text x="20" y="262">20 · 검색어 하이라이트</text>
+      <rect class="bar-m" x="300" y="246" width="170" height="22" rx="3"/><text x="478" y="262" class="b">0.2432</text>
+    </g>
+    <rect class="bar-a" x="20" y="292" width="18" height="14" rx="2"/>
+    <text x="46" y="304" class="sm">제목(A)에 "검색" 이 단어로 있음</text>
+    <rect class="bar-m" x="300" y="292" width="18" height="14" rx="2"/>
+    <text x="326" y="304" class="sm">본문(B)에만 있음 — 제목은 "검색의", "검색어" 라 다른 단어</text>
+  </svg>
+  <figcaption>그림 4-1. 점수 차이는 대부분 "제목에 나왔는가"에서 온다. 1·19번은 본문에도 여러 번 나와 조금 더 높다.</figcaption>
+</figure>
+
+<h2><span class="step-no">②</span>단계별 도식</h2>
+
+<h3>2-1. 가중치 A / B — 어디에 나왔는지 표시해 두기</h3>
+<p>
+  <code>setweight</code> 로 tsvector 의 각 단어에 A·B·C·D 중 하나의 꼬리표를 붙일 수 있다. 이 가이드의 <code>search_vector</code> 는 <strong>제목 = A, 본문 = B</strong> 로 만들어져 있다
+  (<code>db/init/010_schema.sql</code>). <code>ts_rank</code> 는 꼬리표별 가중치를 곱해 점수를 낸다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 250" role="img" aria-labelledby="fig42-t">
+    <title id="fig42-t">가중치 A B C D 기본값</title>
+    <rect class="box" x="20" y="20" width="380" height="96" rx="8"/>
+    <text x="36" y="46" class="sm mono">setweight(to_tsvector('simple', title), 'A') ||</text>
+    <text x="36" y="68" class="sm mono">setweight(to_tsvector('simple', body),  'B')</text>
+    <text x="36" y="98" class="sm"><tspan class="mono">'검색':1</tspan> → <tspan class="mono ta b">'검색':1A</tspan> (제목에서 온 단어)</text>
+    <text x="440" y="34" class="sm tm">기본 가중치 배열 {D, C, B, A}</text>
+    <g class="sm">
+      <text x="440" y="68" class="b">A 제목</text>
+      <rect class="bar-a" x="520" y="54" width="298" height="20" rx="3"/><text x="826" y="69" class="b">1.0</text>
+      <text x="440" y="100" class="b">B 본문</text>
+      <rect class="bar-v" x="520" y="86" width="120" height="20" rx="3"/><text x="648" y="101" class="b">0.4</text>
+      <text x="440" y="132">C</text>
+      <rect class="bar-m" x="520" y="118" width="60" height="20" rx="3"/><text x="588" y="133">0.2</text>
+      <text x="440" y="164">D</text>
+      <rect class="bar-m" x="520" y="150" width="30" height="20" rx="3"/><text x="558" y="165">0.1</text>
+    </g>
+    <text x="20" y="160" class="sm">제목에 나온 단어는 본문보다 <tspan class="b">2.5배</tspan> 무겁다 (1.0 ÷ 0.4).</text>
+    <text x="20" y="190" class="sm"><tspan class="mono">to_tsquery('simple', '스마트폰:A')</tspan> 처럼 <tspan class="mono">:A</tspan> 를 붙이면 제목에 나온 경우만 찾는다 → 3건.</text>
+    <text x="20" y="220" class="sm tm">가중치 배열은 <tspan class="mono">ts_rank('{0.1, 0.2, 1.0, 1.0}', search_vector, q)</tspan> 처럼 직접 바꿀 수 있다.</text>
+  </svg>
+  <figcaption>그림 4-2. 가중치 꼬리표와 기본 가중치. 배열 순서가 D, C, B, A 인 점에 주의.</figcaption>
+</figure>
+
+<h3>2-2. 가중치를 바꾸면 순위가 바뀐다</h3>
+<p>"스마트폰"으로 찾은 9건을 기본 가중치(제목 우대)와, B 를 A 와 같게(1.0) 바꾼 경우로 비교한다.</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 270" role="img" aria-labelledby="fig43-t">
+    <title id="fig43-t">스마트폰 검색 가중치별 점수</title>
+    <rect class="bar-a" x="430" y="10" width="16" height="12" rx="2"/><text x="452" y="21" class="sm">기본 (제목 1.0 · 본문 0.4)</text>
+    <rect class="bar-ok" x="640" y="10" width="16" height="12" rx="2"/><text x="662" y="21" class="sm">같은 가중치 (1.0 · 1.0)</text>
+    <g class="sm">
+      <text x="20" y="54">10 · 스마트폰 앱의 검색 기능</text>
+      <text x="20" y="72" class="tm">제목 + 본문</text>
+      <rect class="bar-a" x="260" y="40" width="401" height="16" rx="2"/><text x="668" y="53">0.6687</text>
+      <rect class="bar-ok" x="260" y="60" width="456" height="16" rx="2"/><text x="723" y="73">0.7599</text>
+
+      <text x="20" y="114">25 · 개발자의 스마트폰 활용법</text>
+      <text x="20" y="132" class="tm">제목만</text>
+      <rect class="bar-a" x="260" y="100" width="365" height="16" rx="2"/><text x="632" y="113">0.6079</text>
+      <rect class="bar-ok" x="260" y="120" width="365" height="16" rx="2"/><text x="632" y="133">0.6079</text>
+
+      <text x="20" y="174">34 · 여행지 맛집 검색 요령</text>
+      <text x="20" y="192" class="tm">본문만</text>
+      <rect class="bar-a" x="260" y="160" width="146" height="16" rx="2"/><text x="413" y="173">0.2432</text>
+      <rect class="bar-ok" x="260" y="180" width="365" height="16" rx="2"/><text x="632" y="193" class="b tok">0.6079 ↑</text>
+    </g>
+    <text x="20" y="232" class="sm">기본: 제목에 "스마트폰" 이 있는 3건(10·97·25)이 위로 → 본문에만 있는 6건(34·41·43·73·94·120)이 아래로.</text>
+    <text x="20" y="254" class="sm">같은 가중치: 본문에만 있던 글이 제목에만 있는 25번과 <tspan class="b">같은 점수</tspan>가 되어 제목 우대가 사라진다.</text>
+  </svg>
+  <figcaption>그림 4-3. 04장 SQL 의 <code>title_first</code> / <code>same_weight</code> 결과 일부 (막대 길이 = 점수).</figcaption>
+</figure>
+
+<h3>2-3. ts_rank 와 ts_rank_cd — "얼마나 가까이 붙어 있나"</h3>
+<p>
+  <code>ts_rank_cd</code>(cover density)는 검색어 단어들이 문서 안에서 <strong>서로 가까이</strong> 나올수록 점수를 더 준다. 검색어가 한 단어면 두 함수의 순서는 거의 같고, 여러 단어일 때 차이가 커진다.
+</p>
+<table>
+  <thead><tr><th>검색어 <code>'포스트그레스 | Docker'</code></th><th>ts_rank</th><th>ts_rank_cd</th></tr></thead>
+  <tbody>
+    <tr><td>2 · 포스트그레스 설치를 Docker 로 끝내기 — 제목에 두 단어가 나란히</td><td>0.6687</td><td><strong>2.8000</strong></td></tr>
+    <tr><td>12 · Docker Compose 기본 사용법</td><td>0.3344</td><td>1.4000</td></tr>
+    <tr><td>1 · PostgreSQL 전문 검색 입문</td><td>0.1216</td><td>0.4000</td></tr>
+    <tr><td>8 · 노트북으로 개발 환경 꾸리기</td><td>0.1216</td><td>0.4000</td></tr>
+  </tbody>
+</table>
+<p class="callout">점수의 절대값에는 의미가 없다. 같은 검색어 안에서 <strong>순서를 정하는 용도</strong>로만 쓴다.</p>
+
+<h3>2-4. ts_headline — 찾은 단어를 강조해 잘라 보여 주기</h3>
+<figure class="fig">
+  <svg viewBox="0 0 860 220" role="img" aria-labelledby="fig44-t">
+    <title id="fig44-t">ts_headline 동작</title>
+    <rect class="box" x="20" y="20" width="300" height="120" rx="8"/>
+    <text x="34" y="44" class="sm tm">본문 (긴 글)</text>
+    <text x="34" y="70" class="sm"><tspan class="ta b">Docker</tspan> 를 쓰면 포스트그레스 설치가</text>
+    <text x="34" y="92" class="sm">명령 한 줄로 끝난다. 컨테이너를 지우고</text>
+    <text x="34" y="114" class="sm tm">다시 만들면 데이터베이스도 처음 …</text>
+    <path class="ln" d="M320,80 L376,80" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="382" y="34" width="190" height="92" rx="10"/>
+    <text x="477" y="62" text-anchor="middle" class="b mono">ts_headline</text>
+    <text x="477" y="86" text-anchor="middle" class="sm">검색어 위치 찾기</text>
+    <text x="477" y="106" text-anchor="middle" class="sm">→ 주변만 잘라 강조</text>
+    <path class="ln" d="M572,80 L628,80" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="634" y="34" width="206" height="92" rx="10"/>
+    <text x="737" y="62" text-anchor="middle" class="sm tm">옵션 MaxWords=8</text>
+    <text x="737" y="90" text-anchor="middle" class="mono">[Docker] 를 쓰면</text>
+    <text x="737" y="112" text-anchor="middle" class="sm tm">StartSel=[ StopSel=]</text>
+    <text x="20" y="176" class="sm">옵션: <tspan class="mono">StartSel / StopSel</tspan> 강조 기호 · <tspan class="mono">MaxWords / MinWords</tspan> 잘라 낼 길이 · <tspan class="mono">MaxFragments</tspan> 여러 조각 · <tspan class="mono">FragmentDelimiter</tspan> 조각 사이 기호</text>
+    <text x="20" y="204" class="sm tm">ts_headline 은 원문을 다시 분석하므로 결과 행이 많으면 느리다 — 화면에 보여 줄 20건 정도에만 쓴다.</text>
+  </svg>
+  <figcaption>그림 4-4. 기본값은 찾은 단어를 <code>&lt;b&gt;…&lt;/b&gt;</code> 로 감싼다.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>옵션</th><th>결과 (화면에 보이는 모양)</th></tr></thead>
+  <tbody>
+    <tr><td>기본값</td><td><mark>Docker</mark> 를 쓰면 포스트그레스 설치가 명령 한 줄로 끝난다. 컨테이너를 지우고 다시 만들면 데이터베이스도 처음<br><small>(실제 반환 문자열은 <code>&lt;b&gt;Docker&lt;/b&gt; 를 쓰면 …</code>)</small></td></tr>
+    <tr><td><code>StartSel=[, StopSel=], MaxWords=8, MinWords=3</code></td><td><code>[Docker] 를 쓰면</code></td></tr>
+    <tr><td><code>MaxFragments=2, MaxWords=6, MinWords=2, FragmentDelimiter=" ... "</code><br>검색어 <code>'노트북 | 랩탑'</code></td><td>가벼운 <mark>노트북</mark> 한 대만 있어도 Docker<br>개발용 랩탑은 &nbsp;<small>← "랩탑은" 은 "랩탑" 과 다른 단어라 강조되지 않는다 (03장 simple 의 한계)</small></td></tr>
+  </tbody>
+</table>
+<div class="callout warn">
+  <p><strong>HTML 주입 주의.</strong> 기본 <code>&lt;b&gt;</code> 결과를 그대로 HTML 로 넣으면 본문에 섞인 태그까지 실행될 수 있다.
+  playground 는 <code>StartSel</code>/<code>StopSel</code> 에 제어 문자(<code>chr(1)</code>, <code>chr(2)</code>)를 지정하고, 화면에서 그 사이만 <code>&lt;mark&gt;</code> 로 그린다.</p>
+</div>
+
+<h3>2-5. 순위 쿼리의 실행 계획</h3>
+<figure class="fig">
+  <svg viewBox="0 0 860 200" role="img" aria-labelledby="fig45-t">
+    <title id="fig45-t">순위 쿼리 실행 계획 구조</title>
+    <rect class="box-a" x="20" y="60" width="200" height="70" rx="10"/>
+    <text x="120" y="88" text-anchor="middle" class="sm b">Bitmap Index Scan</text>
+    <text x="120" y="110" text-anchor="middle" class="sm">GIN 으로 후보 343건</text>
+    <path class="ln" d="M220,95 L266,95" marker-end="url(#ar)"/>
+    <rect class="box" x="272" y="60" width="200" height="70" rx="10"/>
+    <text x="372" y="88" text-anchor="middle" class="sm b">Bitmap Heap Scan</text>
+    <text x="372" y="110" text-anchor="middle" class="sm">후보마다 ts_rank 계산</text>
+    <path class="ln" d="M472,95 L518,95" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="524" y="60" width="160" height="70" rx="10"/>
+    <text x="604" y="88" text-anchor="middle" class="sm b">Sort</text>
+    <text x="604" y="110" text-anchor="middle" class="sm">top-N heapsort</text>
+    <path class="ln" d="M684,95 L730,95" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="736" y="60" width="104" height="70" rx="10"/>
+    <text x="788" y="88" text-anchor="middle" class="sm b">Limit</text>
+    <text x="788" y="110" text-anchor="middle" class="sm">10건</text>
+    <text x="20" y="34" class="sm tm">products '이어폰' 상위 10건: 인덱스 없음 Seq Scan <tspan class="tbad b">2.360 ms</tspan> → GIN <tspan class="tok b">0.322 ms</tspan></text>
+    <text x="20" y="170" class="sm">점수(ts_rank)는 인덱스에 저장되지 않는다. 인덱스는 후보를 줄여 줄 뿐, 후보가 많으면 점수 계산·정렬 비용은 그대로 남는다.</text>
+  </svg>
+  <figcaption>그림 4-5. 순위 쿼리는 "찾기(인덱스) → 점수 계산 → 정렬 → 자르기" 순서로 실행된다.</figcaption>
+</figure>
+
+<h2><span class="step-no">③</span>실행할 SQL</h2>
+<p>파일 전체: <code>db/chapters/04_ranking.sql</code>. 여러 번 실행해도 된다 — 시작할 때 03장과 같은 이름의 인덱스를 지우고 다시 만든다.</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/04_ranking.sql</code></pre>
+<p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
+<p>핵심 부분:</p>
+<pre><code>-- 점수가 높은 순으로 정렬하면 "더 잘 맞는" 글이 위로 온다
+SELECT id, title,
+       round(ts_rank(search_vector, q)::numeric, 4)    AS rank,
+       round(ts_rank_cd(search_vector, q)::numeric, 4) AS rank_cd
+FROM articles, to_tsquery('simple', '검색') AS q
+WHERE search_vector @@ q
+ORDER BY rank DESC, id
+LIMIT 10;
+
+-- 같은 검색어로 B 를 A 와 같게(1.0) 바꾸면 제목 우대가 사라져 순위가 바뀐다
+SELECT id, title,
+       round(ts_rank(search_vector, q)::numeric, 4)                            AS title_first,
+       round(ts_rank('{0.1, 0.2, 1.0, 1.0}', search_vector, q)::numeric, 4)    AS same_weight
+FROM articles, to_tsquery('simple', '스마트폰') AS q
+WHERE search_vector @@ q
+ORDER BY title_first DESC, id;
+
+-- StartSel/StopSel: 강조 기호 변경, MaxWords/MinWords: 잘라 낼 길이
+SELECT ts_headline('simple', body, to_tsquery('simple', 'Docker'),
+                   'StartSel=[, StopSel=], MaxWords=8, MinWords=3') AS custom
+FROM articles WHERE search_vector @@ to_tsquery('simple', 'Docker') ORDER BY id LIMIT 2;
+
+-- 인덱스 있음: 후보 행만 Bitmap Index Scan 으로 가져온 뒤 점수를 계산한다.
+EXPLAIN ANALYZE
+SELECT id, name, ts_rank(search_vector, q) AS rank
+FROM products, to_tsquery('simple', '이어폰') AS q
+WHERE search_vector @@ q
+ORDER BY rank DESC
+LIMIT 10;</code></pre>
+<p>실행 결과에서 볼 곳:</p>
+<pre class="out"><code> id |           title           |  rank  | rank_cd
+----+---------------------------+--------+---------
+  1 | PostgreSQL 전문 검색 입문 | 0.6957 |  1.8000
+ 19 | 검색 결과 순위 매기기     | 0.6687 |  1.4000
+  7 | 오타에 강한 검색 만들기   | 0.6079 |  1.0000
+ ...
+  6 | LIKE 검색의 함정          | 0.2432 |  0.4000
+
+ Limit  (actual time=0.310..0.311 rows=10.00 loops=1)
+   ->  Sort  (actual time=0.296..0.296 rows=10.00 loops=1)
+         Sort Key: (ts_rank(products.search_vector, '''이어폰'''::tsquery)) DESC
+         Sort Method: top-N heapsort  Memory: 25kB
+         ->  Bitmap Heap Scan on products  (actual time=0.049..0.245 rows=343.00 loops=1)
+               ->  <span class="hl">Bitmap Index Scan on products_search_vector_idx</span>  (actual time=0.027..0.027 rows=343.00 loops=1)
+ Execution Time: 0.322 ms</code></pre>
+<p class="callout">위 실행 계획은 읽기 쉽도록 <code>cost=…</code> 부분을 줄였다.</p>
+
+<h2><span class="step-no">④</span>playground 에서 해보기</h2>
+<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다.</p>
+<ul class="try">
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=fts_rank&amp;target=articles">FTS+순위 · 글 · "검색"</a> — 그림 4-1 의 순서대로 나오는지, score 와 강조(<mark>검색</mark>)를 확인한다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=fts&amp;target=articles">FTS · 글 · "검색"</a> — 같은 검색어를 순위 없이: id 순서로 나온다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EC%8A%A4%EB%A7%88%ED%8A%B8%ED%8F%B0&amp;mode=fts_rank&amp;target=articles">FTS+순위 · 글 · "스마트폰"</a> — 제목에 스마트폰이 있는 글이 위로 (그림 4-3).</li>
+  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=fts_rank&amp;target=products">FTS+순위 · 상품 · "무선 이어폰"</a> — EXPLAIN 에서 Sort 위에 Limit 이 있는 구조를 확인한다.</li>
+</ul>
+
+<h2><span class="step-no">⑤</span>정리</h2>
+<table>
+  <thead><tr><th>도구</th><th>하는 일</th><th>기억할 점</th></tr></thead>
+  <tbody>
+    <tr><td><code>setweight(v, 'A')</code></td><td>단어에 A~D 꼬리표</td><td>이 가이드: 제목 A, 본문 B</td></tr>
+    <tr><td><code>ts_rank(v, q)</code></td><td>빈도 × 가중치 점수</td><td>기본 {D,C,B,A} = {0.1, 0.2, 0.4, 1.0}</td></tr>
+    <tr><td><code>ts_rank_cd(v, q)</code></td><td>단어들이 가까울수록 높은 점수</td><td>여러 단어 검색에서 차이</td></tr>
+    <tr><td><code>ts_headline(cfg, text, q, opts)</code></td><td>찾은 단어 강조 + 발췌</td><td>표시할 행에만, HTML 주입 주의</td></tr>
+    <tr><td><code>'단어:A'</code></td><td>특정 가중치 위치에서만 찾기</td><td>제목 전용 검색</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>지금까지 01~04장에서 PostgreSQL 기본 기능과 pg_trgm 으로 검색을 만들었다. 남은 큰 문제는 03장에서 본 <strong>한국어 조사</strong>다.</li>
+  <li>다음 단계(05장, P2): 한국어 확장 <code>pg_bigm</code>·PGroonga — 00장의 <a href="00-setup.html#ext-map">검색 확장 지도</a> 참고.</li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="03-fts.html">← 이전: 03. 전문 검색</a>
+  <span class="disabled">다음: 05. 한국어 검색 (P2 예정)</span>
+</nav>
+</main>
+</body>
+</html>

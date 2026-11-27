@@ -107,7 +107,7 @@ CREATE TABLE products (
   - 02: "검색어" → trigram 분해, 겹침 비율로 유사도, GIN 역색인 구조
   - 03: 문서 → tsvector / 검색어 → tsquery → `@@` 파이프라인, `simple` 설정의 조사 한계(→ 05장 예고)
   - 04: 가중치 A/B 와 순위, `ts_headline` 하이라이트
-- 가이드 안 링크: 장 사이는 상대 경로(`01-like.html`), 앱 화면은 `/playground` (파일 직접 열기 시에는 앱 실행이 필요하다는 안내 문구).
+- 가이드 안 링크: 장 사이는 상대 경로(`01-like.html`), 앱 화면은 `http://localhost:3000/playground?...` 절대 주소 (`/playground` 는 파일로 열면 `file:///playground` 로 풀려 동작하지 않음 — 구현 중 확인). 앱 실행 필요·포트 변경 시 주소 수정 안내 문구 포함.
 
 ### 3.5 Next.js 가이드 전달
 
@@ -171,8 +171,8 @@ CREATE TABLE products (
 | 1 | 스키마 + seed | `docker compose down -v` → `up -d db` → healthy, `count(*)` articles 100~150 / products 10000, `search_vector IS NULL` 0건, `show_trgm('검색어')` 에 한글 trigram 출력 | ✅ done |
 | 2 | 장별 SQL 01~04 | 4개 파일 `psql -v ON_ERROR_STOP=1 -f` 2회 연속 실행 성공, 인덱스 생성 후 products 대상 EXPLAIN 에 `Index Scan` 또는 `Bitmap Index Scan` | ✅ done |
 | 3 | /playground | `pnpm lint`·`pnpm build` 통과, ego-browser 로 4 mode × 2 target 결과·SQL·EXPLAIN 표시 확인, `fts_rank` 에서 `<mark>` 하이라이트, 허용 외 `mode` 는 기본값 처리 | ✅ done |
-| 4 | 가이드 HTML 00~04 + 라우트 | ego-browser 로 `file:///.../docs/guide/00-setup.html` 과 `/guide/00-setup.html` 모두 그림·CSS·이전/다음 링크 정상 (5개 장), `/guide/..%2Fpackage.json`·`/guide/nope.html` 404 | ⬜ todo |
-| 5 | 정리·문서 | `react-markdown`·`remark-gfm` 제거 후 build 통과, 홈에 가이드 title 5개 + playground 링크, README 절차 일치 | ⬜ todo |
+| 4 | 가이드 HTML 00~04 + 라우트 | ego-browser 로 `file:///.../docs/guide/00-setup.html` 과 `/guide/00-setup.html` 모두 그림·CSS·이전/다음 링크 정상 (5개 장), `/guide/..%2Fpackage.json`·`/guide/nope.html` 404 | ✅ done |
+| 5 | 정리·문서 | `react-markdown`·`remark-gfm` 제거 후 build 통과, 홈에 가이드 title 5개 + playground 링크, README 절차 일치 | ✅ done |
 
 ### 5.1 자동 검증
 

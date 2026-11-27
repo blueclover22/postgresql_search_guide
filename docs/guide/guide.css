@@ -1,0 +1,532 @@
+/* PostgreSQL 검색 학습 가이드 — 공통 스타일
+   외부 폰트·라이브러리 없이 라이트/다크 모두 읽히도록 색은 CSS 변수로만 지정한다. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --border: #d0d7de;
+  --panel: #f6f8fa;
+  --code-bg: #f3f4f6;
+  --link: #0b5cad;
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --ok: #15803d;
+  --ok-soft: #dcfce7;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --bad: #b91c1c;
+  --bad-soft: #fee2e2;
+  --violet: #7c3aed;
+  --violet-soft: #ede9fe;
+  --mark: #fde68a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --fg: #e6e6e6;
+    --muted: #9aa4af;
+    --border: #3a414a;
+    --panel: #1a1e24;
+    --code-bg: #161a20;
+    --link: #7cb7ff;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --ok: #4ade80;
+    --ok-soft: #14361f;
+    --warn: #fbbf24;
+    --warn-soft: #3d2e0a;
+    --bad: #f87171;
+    --bad-soft: #401616;
+    --violet: #a78bfa;
+    --violet-soft: #2e2350;
+    --mark: #8a6d0b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo",
+    "Noto Sans KR", sans-serif;
+  line-height: 1.7;
+}
+
+main {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+
+a {
+  color: var(--link);
+}
+
+h1 {
+  font-size: 2rem;
+  margin: 0.5em 0 0.3em;
+}
+
+h2 {
+  font-size: 1.4rem;
+  margin: 2.2em 0 0.6em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+
+h3 {
+  font-size: 1.1rem;
+  margin: 1.6em 0 0.4em;
+}
+
+.step-no {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-right: 0.4em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  text-align: center;
+  font-size: 0.85em;
+}
+
+.lead {
+  font-size: 1.08rem;
+  color: var(--muted);
+}
+
+code,
+pre {
+  font-family: ui-monospace, "Cascadia Code", Consolas, "D2Coding", monospace;
+  font-size: 0.9em;
+}
+
+code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--code-bg);
+}
+
+pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  line-height: 1.5;
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+pre.out {
+  border-style: dashed;
+}
+
+pre .hl {
+  background: var(--mark);
+  color: var(--fg);
+}
+
+mark {
+  background: var(--mark);
+  color: var(--fg);
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+
+th,
+td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--panel);
+}
+
+/* ---------- 상단·하단 이동 ---------- */
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 0.95rem;
+}
+
+.nav .disabled {
+  color: var(--muted);
+}
+
+.nav-bottom {
+  margin-top: 48px;
+}
+
+/* ---------- 안내 상자 ---------- */
+
+.callout {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+.callout.warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.callout.ok {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.callout p {
+  margin: 0.3em 0;
+}
+
+/* ---------- 그림 ---------- */
+
+figure.fig {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+figure.fig svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+figure.fig figcaption {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-align: center;
+}
+
+/* 화살표 머리 정의만 담은 SVG — 화면에는 보이지 않는다 */
+svg.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+svg text {
+  fill: var(--fg);
+  font-size: 14px;
+}
+
+svg .sm {
+  font-size: 12px;
+}
+
+svg .lg {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+svg .b {
+  font-weight: 600;
+}
+
+svg .mono {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+svg .tm {
+  fill: var(--muted);
+}
+
+svg .ta {
+  fill: var(--accent);
+}
+
+svg .tok {
+  fill: var(--ok);
+}
+
+svg .twarn {
+  fill: var(--warn);
+}
+
+svg .tbad {
+  fill: var(--bad);
+}
+
+svg .tv {
+  fill: var(--violet);
+}
+
+svg .box {
+  fill: var(--panel);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+svg .box-a {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+svg .box-ok {
+  fill: var(--ok-soft);
+  stroke: var(--ok);
+  stroke-width: 1.5;
+}
+
+svg .box-warn {
+  fill: var(--warn-soft);
+  stroke: var(--warn);
+  stroke-width: 1.5;
+}
+
+svg .box-bad {
+  fill: var(--bad-soft);
+  stroke: var(--bad);
+  stroke-width: 1.5;
+}
+
+svg .box-v {
+  fill: var(--violet-soft);
+  stroke: var(--violet);
+  stroke-width: 1.5;
+}
+
+svg .dash {
+  stroke-dasharray: 5 4;
+}
+
+svg .ln {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+}
+
+svg .ln-a {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+svg .ln-ok {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2;
+}
+
+svg .ln-bad {
+  fill: none;
+  stroke: var(--bad);
+  stroke-width: 2;
+}
+
+svg .ar-head {
+  fill: var(--muted);
+}
+
+svg .bar-a {
+  fill: var(--accent);
+}
+
+svg .bar-ok {
+  fill: var(--ok);
+}
+
+svg .bar-warn {
+  fill: var(--warn);
+}
+
+svg .bar-bad {
+  fill: var(--bad);
+}
+
+svg .bar-v {
+  fill: var(--violet);
+}
+
+svg .bar-m {
+  fill: var(--border);
+}
+
+svg .hl-bg {
+  fill: var(--mark);
+}
+
+/* ---------- CSS 도형: 흐름(단계 상자 + 화살표) ---------- */
+
+ol.flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 0;
+  align-items: stretch;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: flow;
+}
+
+ol.flow > li {
+  position: relative;
+  flex: 1 1 120px;
+  margin-right: 26px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 0.92rem;
+  counter-increment: flow;
+}
+
+ol.flow > li::before {
+  content: counter(flow);
+  display: inline-block;
+  width: 1.5em;
+  height: 1.5em;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  text-align: center;
+  line-height: 1.5em;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+ol.flow > li::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -20px;
+  border: 8px solid transparent;
+  border-left: 12px solid var(--muted);
+  transform: translateY(-50%);
+}
+
+ol.flow > li:last-child {
+  margin-right: 0;
+}
+
+ol.flow > li:last-child::after {
+  display: none;
+}
+
+ol.flow small {
+  display: block;
+  color: var(--muted);
+}
+
+/* ---------- CSS 도형: 조각(칩) ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.chip {
+  padding: 2px 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  white-space: pre;
+}
+
+.chip.same {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.chip.diff {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+}
+
+/* ---------- playground 링크 ---------- */
+
+ul.try {
+  padding-left: 0;
+  list-style: none;
+}
+
+ul.try li {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+ul.try li a {
+  font-weight: 600;
+}
+
+/* ---------- 목차 카드 ---------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.cards a,
+.cards span {
+  display: block;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.cards a:hover {
+  border-color: var(--accent);
+}
+
+.cards b {
+  display: block;
+  color: var(--link);
+}
+
+.cards span b {
+  color: var(--muted);
+}
+
+.cards small {
+  color: var(--muted);
+}
