@@ -168,9 +168,9 @@ CREATE TABLE products (
 
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
-| 1 | 스키마 + seed | `docker compose down -v` → `up -d db` → healthy, `count(*)` articles 100~150 / products 10000, `search_vector IS NULL` 0건, `show_trgm('검색어')` 에 한글 trigram 출력 | ⬜ todo |
-| 2 | 장별 SQL 01~04 | 4개 파일 `psql -v ON_ERROR_STOP=1 -f` 2회 연속 실행 성공, 인덱스 생성 후 products 대상 EXPLAIN 에 `Index Scan` 또는 `Bitmap Index Scan` | ⬜ todo |
-| 3 | /playground | `pnpm lint`·`pnpm build` 통과, ego-browser 로 4 mode × 2 target 결과·SQL·EXPLAIN 표시 확인, `fts_rank` 에서 `<mark>` 하이라이트, 허용 외 `mode` 는 기본값 처리 | ⬜ todo |
+| 1 | 스키마 + seed | `docker compose down -v` → `up -d db` → healthy, `count(*)` articles 100~150 / products 10000, `search_vector IS NULL` 0건, `show_trgm('검색어')` 에 한글 trigram 출력 | ✅ done |
+| 2 | 장별 SQL 01~04 | 4개 파일 `psql -v ON_ERROR_STOP=1 -f` 2회 연속 실행 성공, 인덱스 생성 후 products 대상 EXPLAIN 에 `Index Scan` 또는 `Bitmap Index Scan` | ✅ done |
+| 3 | /playground | `pnpm lint`·`pnpm build` 통과, ego-browser 로 4 mode × 2 target 결과·SQL·EXPLAIN 표시 확인, `fts_rank` 에서 `<mark>` 하이라이트, 허용 외 `mode` 는 기본값 처리 | ✅ done |
 | 4 | 가이드 HTML 00~04 + 라우트 | ego-browser 로 `file:///.../docs/guide/00-setup.html` 과 `/guide/00-setup.html` 모두 그림·CSS·이전/다음 링크 정상 (5개 장), `/guide/..%2Fpackage.json`·`/guide/nope.html` 404 | ⬜ todo |
 | 5 | 정리·문서 | `react-markdown`·`remark-gfm` 제거 후 build 통과, 홈에 가이드 title 5개 + playground 링크, README 절차 일치 | ⬜ todo |
 
