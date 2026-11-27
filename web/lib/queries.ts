@@ -124,3 +124,51 @@ export async function runSearch(def: QueryDef, q: string): Promise<SearchResult>
     client.release();
   }
 }
+
+export type ModeRun = { mode: Mode; def: QueryDef; result: SearchResult | null; error: string };
+
+// 같은 검색어·대상으로 4가지 방식을 모두 실행한다. 실행 시간을 서로 비교할 수 있도록 순서대로 실행한다.
+export async function runAllModes(target: Target, q: string): Promise<ModeRun[]> {
+  const runs: ModeRun[] = [];
+  for (const mode of MODES) {
+    const def = getQuery(mode, target);
+    try {
+      runs.push({ mode, def, result: await runSearch(def, q), error: "" });
+    } catch (e) {
+      runs.push({ mode, def, result: null, error: String(e) });
+    }
+  }
+  return runs;
+}
+
+export type TableInfo = { count: number; indexes: { name: string; def: string }[] };
+
+// 대상 소개표용: 테이블별 실제 건수와 현재 인덱스 (고정 SQL, 사용자 입력 없음)
+export async function getTableInfo(): Promise<Record<Target, TableInfo>> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    const counts = await client.query<Record<Target, string>>(
+      "SELECT (SELECT count(*) FROM articles) AS articles, (SELECT count(*) FROM products) AS products",
+    );
+    const indexes = await client.query<{ tablename: Target; indexname: string; indexdef: string }>(
+      `SELECT tablename, indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public' AND tablename IN ('articles', 'products')
+ORDER BY indexname`,
+    );
+    const info = {} as Record<Target, TableInfo>;
+    for (const target of TARGETS) {
+      info[target] = {
+        count: Number(counts.rows[0][target]),
+        indexes: indexes.rows
+          .filter((row) => row.tablename === target)
+          .map((row) => ({ name: row.indexname, def: row.indexdef })),
+      };
+    }
+    return info;
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+  }
+}

@@ -212,3 +212,33 @@ CREATE TABLE products (
 - `.claude/mak/plan/search-guide.md` — 마스터 설계 (§3.5 가이드 HTML, §3.7 확장 적용 시점)
 - `.claude/mak/plan/search-guide-0-skeleton.md` — P0
 - PostgreSQL 18 문서: Chapter 12 Full Text Search, F.35 pg_trgm
+
+---
+
+## 9. P1 후속 개선 (2026-11-27, 사용자 요청)
+
+> 결과물 확인 후 추가 요청. 두 목적이므로 순서대로 구현·커밋을 분리한다 (9.1 → 9.2).
+
+### 9.1 playground 비교 기능
+
+- **추천 검색어**: 폼 아래 버튼(링크). 클릭 시 `q`·`mode`·`target` 이 채워진 URL 로 이동. 각 버튼에 학습 포인트 한 줄.
+  - `검색`·`검색은`(fts/articles, 조사 한계) · `포스트그래스`(trgm/articles, 오타) · `노트북`·`랩탑`(fts/articles, 동의어 미지원) · `postgresql`(ilike/articles, 대소문자) · `"전문 검색"`(fts_rank/articles, 구절 검색) · `무선 이어폰`(fts_rank/products) · `이어펀`(trgm/products, OR 함정)
+- **방식 특징표** (항상 표시): 4 방식 × 원리 / 오타 허용 / 조사 처리 / 순위 / 사용 가능 인덱스 / 적합한 상황 / 관련 장.
+- **방식 실행 비교표** (검색 시): 같은 `q`·`target` 으로 4 방식 모두 실행 → 결과 건수(최대 20), 실행 시간, 실행 계획의 scan 노드(정규식으로 `Seq Scan`/`Index Scan`/`Index Only Scan`/`Bitmap Index Scan` + 대상 이름 추출). 선택 방식 행 강조. 상세 결과·SQL·EXPLAIN 은 선택 방식만.
+- **대상 소개표**: articles / products 열 비교 — 건수(실제 `count(*)`), 검색 컬럼 A/B, 현재 인덱스(`pg_indexes` 실제 조회), 데이터 특징, 학습 포인트. 선택 대상 열 강조.
+- **화면 자체 설명** (추가 요청): 화면만 보고 질문 없이 진행할 수 있도록 — 상단 "이 화면 사용법"(단계·전제 조건·인덱스 상태 영향과 재생성 명령), 폼 필드별 도움말(websearch 문법 포함), 결과 컬럼 의미(score·headline·최대 20건), SQL 블록의 `$1`·`SET LOCAL` 의미, EXPLAIN 읽는 법(Seq/Index/Bitmap Scan, actual time, rows, Buffers) + "이 결과에서 확인할 것", 비교표 해석법, 검색 전·0건 안내, 방식별 관련 장 링크. 긴 설명은 `<details>` 로 접는다. 홈 실습 섹션에도 짧은 안내.
+- 구현: `queries.ts` 에 `runAllModes(target, q)`(기존 `runSearch` 재사용), `getTableInfo()`(고정 SQL, READ ONLY) 추가. 사용자 입력은 `$1` 만.
+
+### 9.2 라이트/다크 전환 + 가독성 정리 (앱 + 가이드)
+
+- 기본 **라이트**, 전환 버튼으로 다크. 선택은 `localStorage`(`theme` 키)에 저장. OS 설정은 따르지 않는다.
+- 앱: `globals.css` 의 `prefers-color-scheme` 제거 → `<html data-theme>` 기반. Tailwind v4 `@custom-variant dark` 를 `[data-theme=dark]` 로 지정. 첫 렌더 깜빡임 방지용 인라인 스크립트(layout `<head>`), 전환 버튼은 작은 클라이언트 컴포넌트.
+- 가이드: `guide.css` 의 `prefers-color-scheme` → `[data-theme=dark]`. 공통 `docs/guide/guide.js`(저장값 적용 + 버튼) 추가, 각 HTML 에서 `<script src="guide.js">` 로 참조. Route Handler 허용 확장자에 `js`(`text/javascript; charset=utf-8`) 추가.
+- 가독성: 본문 글자 크기·줄 간격, 최대 폭, 표(헤더 배경·줄무늬·셀 여백), 코드 블록, 카드 구분선, 링크·강조 색 대비(WCAG AA 4.5:1 이상)를 두 테마 모두 정리.
+
+### 9.3 Step → verify
+
+| # | Step | verify (성공 기준) | Status |
+| :-- | :--- | :--- | :--- |
+| 6 | playground 비교 기능 | lint·build 통과, ego-browser 로 추천어 클릭 실행, 실행 비교표 4행 + scan 노드, 대상표 인덱스가 `pg_indexes` 와 일치, 01장 SQL 실행 후 새로고침 시 인덱스 칸 변화 | ✅ done |
+| 7 | 테마 전환 + 가독성 | lint·build 통과, ego-browser 로 앱(홈·playground)·가이드 5장(http·file://) 기본 라이트, 버튼 전환 후 새로고침·페이지 이동에도 유지, 두 테마 본문·링크 대비 4.5:1 이상(계산 스타일로 측정), `/guide/guide.js` 200 | ⬜ todo |

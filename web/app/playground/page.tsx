@@ -3,20 +3,127 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import {
   getQuery,
+  getTableInfo,
   HIGHLIGHT_START,
   HIGHLIGHT_STOP,
   MODE_LABELS,
   MODES,
-  runSearch,
+  runAllModes,
   TARGET_LABELS,
   TARGETS,
   type Mode,
+  type ModeRun,
   type QueryDef,
   type SearchResult,
+  type TableInfo,
   type Target,
 } from "@/lib/queries";
 
 const MAX_QUERY_LENGTH = 100;
+
+const cell = "border border-zinc-400 px-2 py-1 text-left align-top";
+const selected = "bg-blue-50 dark:bg-blue-950";
+const link = "text-blue-600 underline dark:text-blue-400";
+const help = "text-xs text-zinc-600 dark:text-zinc-400";
+
+// 방식별 관련 가이드 장
+const MODE_GUIDES: Record<Mode, { file: string; label: string }> = {
+  ilike: { file: "01-like.html", label: "01장" },
+  trgm: { file: "02-trgm.html", label: "02장" },
+  fts: { file: "03-fts.html", label: "03장" },
+  fts_rank: { file: "04-ranking.html", label: "04장" },
+};
+
+// 추천 검색어. 건수는 샘플 데이터(db/init) 기준으로 확인한 값이다
+const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = [
+  { q: "검색", mode: "fts", target: "articles", point: "단어가 정확히 같은 글만 찾는다 — 11건. 바로 아래 \"검색은\" 과 비교해 보자." },
+  { q: "검색은", mode: "fts", target: "articles", point: "조사가 붙으면 다른 단어 — 2건뿐. simple 설정은 조사를 떼지 않는다 (05장에서 해결)." },
+  { q: "포스트그래스", mode: "trgm", target: "articles", point: "오타 허용 — \"포스트그레스\" 글까지 3건. 비교표에서 ILIKE 1건, FTS 0건과 비교." },
+  { q: "노트북", mode: "fts", target: "articles", point: "노트북 4건 — 다음 \"랩탑\" 과 겹치는 글이 없다." },
+  { q: "랩탑", mode: "fts", target: "articles", point: "랩탑 3건 — 뜻이 같아도 다른 단어로 본다 (동의어 사전 없음)." },
+  { q: "postgresql", mode: "ilike", target: "articles", point: "ILIKE 는 대소문자를 무시해 본문의 PostgreSQL 7건을 찾는다 (LIKE 였다면 0건)." },
+  { q: "\"전문 검색\"", mode: "fts_rank", target: "articles", point: "큰따옴표 = 구절 검색: 두 단어가 이 순서로 붙어야 한다 ('전문' <-> '검색'). 이 데이터에서는 따옴표 없이도 1건이라 건수는 같다." },
+  { q: "무선 이어폰", mode: "fts_rank", target: "products", point: "두 단어가 모두 있는 상품 17건을 ts_rank 순으로, 찾은 단어는 강조. 인덱스가 있으면 Bitmap Index Scan." },
+  { q: "이어펀", mode: "trgm", target: "products", point: "오타로 이어폰 상품을 찾지만 Seq Scan — trgm 인덱스는 name 에만 있어 description 과의 OR 조건은 인덱스를 못 탄다." },
+];
+
+// 방식 특징표 (01~04장 내용 요약)
+const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank: string; index: string; fit: string }> = {
+  ilike: {
+    how: "'%검색어%' 패턴으로 글자 일부가 들어 있는지 본다. 대소문자 무시.",
+    typo: "X — 글자가 그대로 있어야 한다",
+    particle: "부분 일치라 '검색' 으로 검색은·검색엔진도 찾는다 (너무 넓을 수 있음)",
+    rank: "없음 (id 순)",
+    index: "B-tree(text_pattern_ops) 는 LIKE '검색%' 앞부분 일치만. '%..%' 와 ILIKE 는 pg_trgm GIN 인덱스(gin_trgm_ops)가 있으면 사용 가능",
+    fit: "짧은 값의 정확한 부분 문자열 검색, 작은 표",
+  },
+  trgm: {
+    how: "문자열을 3글자 조각(trigram)으로 잘라 겹치는 비율(word_similarity)을 본다.",
+    typo: "O — 한두 글자 오타도 찾는다 (문턱값 0.5)",
+    particle: "조각이 겹치면 비슷하다고 보므로 조사가 붙어도 찾는다",
+    rank: "유사도 점수(score) 순",
+    index: "GIN (gin_trgm_ops) 또는 GiST (gist_trgm_ops). 검색하는 모든 컬럼에 있어야 OR 조건에도 쓰인다",
+    fit: "상품명·이름처럼 짧은 값, 오타·자동완성",
+  },
+  fts: {
+    how: "문서를 단어(lexeme) 목록 tsvector 로, 검색어를 tsquery 로 만들어 @@ 로 비교한다.",
+    typo: "X — 단어가 정확히 같아야 한다",
+    particle: "simple 설정은 조사를 떼지 않는다 — '검색' ≠ '검색은' (05장)",
+    rank: "없음 (id 순)",
+    index: "GIN (search_vector)",
+    fit: "긴 본문의 단어 검색, \"구절\"·-제외·or 문법",
+  },
+  fts_rank: {
+    how: "FTS 결과에 ts_rank 점수를 매기고 ts_headline 으로 찾은 단어를 강조한다.",
+    typo: "X — FTS 와 같다",
+    particle: "FTS 와 같다 (조사 처리 없음)",
+    rank: "ts_rank 순 (제목 A 가중치 > 본문 B)",
+    index: "GIN (search_vector) 로 후보를 찾고, 점수 계산·정렬은 인덱스로 하지 않는다",
+    fit: "검색 결과 화면 — 잘 맞는 글을 위로, 찾은 단어 표시",
+  },
+};
+
+// 대상 소개표의 고정 설명
+const TARGET_INFO: Record<Target, { columnA: string; columnB: string; traits: string; point: string }> = {
+  articles: {
+    columnA: "title (제목)",
+    columnB: "body (본문)",
+    traits: "직접 작성한 한국어 글. 카테고리 IT·여행·요리·건강·경제·생활. 조사가 붙은 형태, 동의어(노트북/랩탑), 영문(PostgreSQL), 오타 표기가 섞여 있다.",
+    point: "방식마다 결과가 어떻게 다른지 본다. 행이 적어 인덱스가 있어도 Seq Scan 이 나오는 것이 정상이다.",
+  },
+  products: {
+    columnA: "name (상품명)",
+    columnB: "description (설명)",
+    traits: "generate_series 로 만든 가상 상품. '무선 이어폰 K-102' 처럼 형용사 + 상품 + 코드 조합이고 설명은 정해진 문장의 조합이다.",
+    point: "행이 많아 인덱스 효과가 보인다. 01~04장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다.",
+  },
+};
+
+// 0건일 때 방식별로 다음에 해 볼 것
+const EMPTY_HINTS: Record<Mode, string> = {
+  ilike: "오타가 있을 수 있다 — pg_trgm 방식으로 바꿔 보자 (예: 포스트그래스).",
+  trgm: "비슷한 조각이 충분히 겹치지 않는다 — 검색어를 조금 더 길게 쓰거나 ILIKE 로 바꿔 보자.",
+  fts: "조사가 붙었거나(검색은) 단어 일부만 썼을 수 있다 — ILIKE 나 pg_trgm 으로 바꿔 보거나 조사를 뺀 단어로 검색하자.",
+  fts_rank: "조사가 붙었거나(검색은) 단어 일부만 썼을 수 있다 — ILIKE 나 pg_trgm 으로 바꿔 보거나 조사를 뺀 단어로 검색하자.",
+};
+
+const SCAN_PATTERN = /\b(Seq Scan|Index Only Scan|Index Scan|Bitmap Index Scan) (?:using (\S+) )?on (\S+)/g;
+
+// EXPLAIN 텍스트에서 scan 노드와 대상(테이블 또는 인덱스) 이름을 뽑는다
+function extractScans(plan: string): string[] {
+  const scans = [...plan.matchAll(SCAN_PATTERN)].map(([, node, index, name]) =>
+    index ? `${node} using ${index}` : `${node} on ${name}`,
+  );
+  return [...new Set(scans)];
+}
+
+function GuideLink({ mode }: { mode: Mode }) {
+  return (
+    <a href={`/guide/${MODE_GUIDES[mode].file}`} className={`${link} text-xs`}>
+      {MODE_GUIDES[mode].label}
+    </a>
+  );
+}
 
 type SearchParams = Awaited<PageProps<"/playground">["searchParams"]>;
 
@@ -71,10 +178,13 @@ function formatCell(column: string, value: unknown) {
 function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target }) {
   const field = "rounded border border-zinc-400 bg-white px-2 py-1 text-black dark:bg-zinc-900 dark:text-zinc-100";
   return (
-    <form action="/playground" method="get" className="flex flex-wrap items-end gap-3">
+    <form action="/playground" method="get" className="flex flex-wrap items-start gap-3">
       <label className="flex flex-col gap-1 text-sm">
         검색어
         <input name="q" defaultValue={q} maxLength={MAX_QUERY_LENGTH} className={`${field} w-64`} />
+        <span className={`${help} w-64`}>
+          1~{MAX_QUERY_LENGTH}자. FTS 방식은 &quot;구절&quot;, -제외, or(또는) 문법을 쓸 수 있다.
+        </span>
       </label>
       <label className="flex flex-col gap-1 text-sm">
         방식
@@ -85,6 +195,7 @@ function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target
             </option>
           ))}
         </select>
+        <span className={`${help} w-56`}>4가지 모두 실행해 비교표에 싣고, 고른 방식만 상세 결과를 보여 준다.</span>
       </label>
       <label className="flex flex-col gap-1 text-sm">
         대상
@@ -95,21 +206,37 @@ function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target
             </option>
           ))}
         </select>
+        <span className={`${help} w-56`}>글은 결과 차이, 상품은 인덱스 효과를 보기 좋다.</span>
       </label>
-      <button type="submit" className="rounded bg-blue-600 px-4 py-1.5 text-white hover:bg-blue-700">
+      <button type="submit" className="mt-6 rounded bg-blue-600 px-4 py-1.5 text-white hover:bg-blue-700">
         검색
       </button>
     </form>
   );
 }
 
-function ResultView({ def, q, result }: { def: QueryDef; q: string; result: SearchResult }) {
+// 결과 표의 컬럼 설명 (방식마다 다른 컬럼만)
+const COLUMN_HELP: Record<Mode, string> = {
+  ilike: "id 순으로 정렬했다. 본문(body/description) 컬럼에서 검색어가 들어 있는 위치를 직접 확인해 보자.",
+  trgm: "score = word_similarity (0~1). 제목·본문 중 검색어와 가장 닮은 구간의 점수 중 큰 값이고, 1 에 가까울수록 비슷하다.",
+  fts: "id 순으로 정렬했다 (FTS 는 일치 여부만 판단하고 점수를 매기지 않는다).",
+  fts_rank:
+    "headline = ts_headline 이 본문에서 찾은 단어 주변을 잘라 낸 발췌(노란 표시가 찾은 단어). score = ts_rank 점수 — 클수록 잘 맞고, 제목(A)에 나온 단어가 본문(B)보다 높다.",
+};
+
+function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: string; result: SearchResult }) {
   const sqlText = def.setup ? `${def.setup};\n\n${def.sql}` : def.sql;
   return (
     <div className="space-y-6">
+      <h2 className="text-lg font-semibold">
+        상세 결과 — {MODE_LABELS[mode]} <GuideLink mode={mode} />
+      </h2>
       <p className="text-sm">
         결과 <strong>{result.rows.length}</strong>건 (최대 20건) · 실행 시간{" "}
         <strong>{result.elapsedMs.toFixed(1)} ms</strong>
+      </p>
+      <p className={help}>
+        최대 20건 = SQL 끝의 LIMIT 20 — 실제로 일치하는 행이 더 많아도 20건까지만 가져온다. {COLUMN_HELP[mode]}
       </p>
 
       <div className="overflow-x-auto">
@@ -135,11 +262,26 @@ function ResultView({ def, q, result }: { def: QueryDef; q: string; result: Sear
             ))}
           </tbody>
         </table>
-        {result.rows.length === 0 && <p className="mt-2 text-sm">검색 결과가 없습니다.</p>}
+        {result.rows.length === 0 && (
+          <p className="mt-2 text-sm">
+            검색 결과가 없습니다. {EMPTY_HINTS[mode]} 위 비교표에서 결과가 있는 방식을 골라도 된다.
+          </p>
+        )}
       </div>
 
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">실행한 SQL</h2>
+        <p className={help}>
+          <code className="font-mono">$1</code> 은 검색어 자리다. 입력값을 SQL 문자열에 이어 붙이지 않고 따로 보내므로(파라미터
+          바인딩) SQL 주입이 일어나지 않는다. 모든 쿼리는 읽기 전용 트랜잭션(BEGIN READ ONLY ... ROLLBACK) 안에서 실행한다.
+          {def.setup && (
+            <>
+              {" "}
+              <code className="font-mono">SET LOCAL</code> 은 이 트랜잭션 안에서만 설정을 바꾼다 — 여기서는
+              word_similarity 문턱값을 기본 0.6 에서 0.5 로 낮췄다.
+            </>
+          )}
+        </p>
         <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
           {sqlText}
         </pre>
@@ -148,11 +290,321 @@ function ResultView({ def, q, result }: { def: QueryDef; q: string; result: Sear
 
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">EXPLAIN (ANALYZE, BUFFERS)</h2>
+        <p className={help}>
+          PostgreSQL 이 이 쿼리를 어떻게 실행했는지(실행 계획)를, 쿼리를 한 번 더 실제로 실행해 보여 준다. 들여쓰기가 깊은
+          줄(-&gt;)이 먼저 실행되고 결과가 위 단계로 올라간다.
+        </p>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">실행 계획 읽는 법</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-6">
+            <li>
+              <strong>Seq Scan</strong> — 테이블 전체를 처음부터 끝까지 읽는다. 쓸 인덱스가 없거나, 행이 적어 전체를 읽는
+              편이 싸다고 판단한 경우.
+            </li>
+            <li>
+              <strong>Index Scan</strong> — 인덱스로 행 위치를 찾아 테이블에서 한 줄씩 읽는다. <strong>Index Only Scan</strong>{" "}
+              은 테이블을 읽지 않고 인덱스만으로 끝낸다.
+            </li>
+            <li>
+              <strong>Bitmap Index Scan → Bitmap Heap Scan</strong> — 인덱스에서 후보 행 위치를 모두 모은 뒤(비트맵) 테이블을
+              블록 순서대로 읽는다. GIN 인덱스(pg_trgm, FTS)는 이 방식으로 쓰인다. Recheck Cond 는 후보를 다시 확인하는 조건이다.
+            </li>
+            <li>
+              <strong>actual time=시작..끝</strong> — 그 단계에서 첫 행·마지막 행이 나온 시점(ms). <strong>rows</strong> — 실제로
+              나온 행 수. <strong>Rows Removed by Filter</strong> — 읽었지만 조건에 맞지 않아 버린 행 수.
+            </li>
+            <li>
+              <strong>Buffers: shared hit=N</strong> — 메모리(공유 버퍼)에서 읽은 8KB 페이지 수. read=N 이 보이면 디스크에서
+              읽은 것이다. 숫자가 작을수록 덜 읽었다.
+            </li>
+            <li>
+              <strong>Execution Time</strong> — DB 안에서 걸린 시간. 위의 실행 시간(앱에서 잰 왕복 시간)과는 조금 다르다.
+            </li>
+          </ul>
+        </details>
+        <p className={help}>
+          이 결과에서 확인할 것: 가장 안쪽 scan 줄이 Seq Scan 인지 Index / Bitmap Index Scan 인지, 어떤 인덱스 이름이 쓰였는지,
+          Execution Time 과 Buffers 숫자. <code className="font-mono">*_pkey</code> 를 쓰는 Index Scan 은 id 순 정렬용이고, 검색
+          조건은 Filter 줄에서 한 줄씩 검사한 것이다.
+        </p>
         <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
           {result.plan}
         </pre>
       </section>
     </div>
+  );
+}
+
+const INDEX_COMMANDS = `docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/02_trgm.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/03_fts.sql`;
+
+function Usage() {
+  return (
+    <section className="space-y-2 rounded border border-zinc-400 p-4 text-sm">
+      <h2 className="text-lg font-semibold">이 화면 사용법</h2>
+      <p>
+        같은 검색어를 4가지 검색 방식(ILIKE / pg_trgm / FTS / FTS+순위)으로 실행해 결과와 실행 계획을 비교하는 실습 화면이다.
+      </p>
+      <ol className="list-decimal space-y-1 pl-6">
+        <li>아래 추천 검색어를 누르거나 검색어를 직접 입력한다.</li>
+        <li>방식과 대상(글 / 상품)을 고른다.</li>
+        <li>검색을 누른다.</li>
+        <li>실행 비교표(4방식의 건수·시간·scan) → 고른 방식의 결과 → 실행한 SQL → EXPLAIN 순서로 읽는다.</li>
+      </ol>
+      <p>
+        준비: DB 가 실행 중이어야 한다 (저장소 루트에서 <code className="font-mono">docker compose up -d db</code>). 실행 계획은
+        현재 인덱스에 따라 달라진다 — 맨 아래 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다.
+      </p>
+      <details>
+        <summary className="cursor-pointer font-medium">인덱스 만들기 / 다시 만들기</summary>
+        <div className="mt-2 space-y-2">
+          <p>
+            처음에는 기본키 인덱스만 있다. 각 장 SQL 은 products 에 그 장의 인덱스를 지우고 다시 만든다. 저장소 루트에서 01 →
+            02 → 03 순서로 실행하면 세 인덱스(text_pattern_ops B-tree, trgm GIN, search_vector GIN)가 모두 생긴다 (04장은
+            03장과 같은 인덱스를 다시 만든다).
+          </p>
+          <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
+            {INDEX_COMMANDS}
+          </pre>
+          <p>
+            01장은 비교를 위해 trgm 인덱스도 지우므로, 01장만 다시 실행하면 02장 인덱스가 사라진다. Windows Git Bash 에서는
+            명령 앞에 <code className="font-mono">MSYS_NO_PATHCONV=1</code> 을 붙인다 (/chapters 경로 변환 방지). 실행한 뒤 이
+            화면을 새로고침하면 대상 소개표의 인덱스 칸이 바뀐다.
+          </p>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function Recommended({ q, mode, target }: { q: string; mode: Mode; target: Target }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">추천 검색어</h2>
+      <p className={help}>누르면 검색어·방식·대상이 채워진 채로 바로 실행된다. 건수는 샘플 데이터 기준이다.</p>
+      <ul className="grid gap-2 text-sm sm:grid-cols-2">
+        {RECOMMENDED.map((item) => {
+          const active = item.q === q && item.mode === mode && item.target === target;
+          return (
+            <li key={`${item.q}-${item.mode}-${item.target}`} className="flex items-start gap-2">
+              <Link
+                href={{ pathname: "/playground", query: { q: item.q, mode: item.mode, target: item.target } }}
+                className={`shrink-0 rounded border border-blue-600 px-2 py-0.5 text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950 ${active ? selected : ""}`}
+              >
+                {item.q}
+              </Link>
+              <span>
+                <span className="font-mono text-xs">
+                  {item.mode}/{item.target}
+                </span>{" "}
+                — {item.point}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function RunCompare({ runs, mode }: { runs: ModeRun[]; mode: Mode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">방식 실행 비교 (같은 검색어·대상)</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm" data-testid="run-compare">
+          <thead>
+            <tr>
+              <th className={cell}>방식</th>
+              <th className={cell}>결과 건수 (최대 20)</th>
+              <th className={cell}>실행 시간</th>
+              <th className={cell}>실행 계획의 scan 노드</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <tr key={run.mode} className={run.mode === mode ? `${selected} font-medium` : ""}>
+                <td className={cell}>
+                  {MODE_LABELS[run.mode]} <GuideLink mode={run.mode} />
+                  {run.mode === mode && <span className="ml-1 text-xs">(선택)</span>}
+                </td>
+                {run.result ? (
+                  <>
+                    <td className={cell}>{run.result.rows.length}건</td>
+                    <td className={cell}>{run.result.elapsedMs.toFixed(1)} ms</td>
+                    <td className={`${cell} font-mono text-xs`}>
+                      {extractScans(run.result.plan).map((scan) => (
+                        <div key={scan}>{scan}</div>
+                      ))}
+                    </td>
+                  </>
+                ) : (
+                  <td colSpan={3} className={`${cell} text-red-700`}>
+                    실행 실패: {run.error}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">이 표 해석하기</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-6">
+          <li>
+            건수가 다른 이유: ILIKE 는 글자 일부만 같아도(검색 → 검색은·검색엔진), pg_trgm 은 비슷하기만 해도(유사도 0.5 이상),
+            FTS 는 단어 전체가 같아야 찾는다. 20건 이상 일치하면 모두 20건으로 보인다.
+          </li>
+          <li>
+            글(articles)처럼 작은 표는 인덱스가 있어도 Seq Scan 이 더 싸다고 판단하는 것이 정상이다. 인덱스 효과는
+            상품(products)에서 본다.
+          </li>
+          <li>
+            <code className="font-mono">*_pkey</code> 를 쓰는 Index Scan 은 id 순 정렬용이다 — 검색 조건을 인덱스로 처리했다는
+            뜻은 아니다.
+          </li>
+          <li>시간은 ms 단위 왕복 시간이라 실행마다 흔들린다. 첫 실행은 캐시 때문에 느릴 수 있으니 새로고침해 다시 비교하자.</li>
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+const FEATURE_ROWS: { label: string; key: keyof (typeof FEATURES)[Mode] }[] = [
+  { label: "원리", key: "how" },
+  { label: "오타 허용", key: "typo" },
+  { label: "조사 처리", key: "particle" },
+  { label: "순위", key: "rank" },
+  { label: "사용 가능 인덱스", key: "index" },
+  { label: "적합한 상황", key: "fit" },
+];
+
+function FeatureTable({ mode }: { mode: Mode }) {
+  const col = (m: Mode) => `${cell} ${m === mode ? selected : ""}`;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">방식 특징표</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className={cell}></th>
+              {MODES.map((m) => (
+                <th key={m} className={col(m)}>
+                  {MODE_LABELS[m]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {FEATURE_ROWS.map((row) => (
+              <tr key={row.key}>
+                <th className={cell}>{row.label}</th>
+                {MODES.map((m) => (
+                  <td key={m} className={col(m)}>
+                    {FEATURES[m][row.key]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr>
+              <th className={cell}>관련 장</th>
+              {MODES.map((m) => (
+                <td key={m} className={col(m)}>
+                  <GuideLink mode={m} />
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function TargetTable({ info, target }: { info: Record<Target, TableInfo>; target: Target }) {
+  const col = (t: Target) => `${cell} ${t === target ? selected : ""}`;
+  const textRows: { label: string; render: (t: Target) => string; mono?: boolean }[] = [
+    { label: "검색 컬럼 A (가중치 A)", render: (t) => TARGET_INFO[t].columnA, mono: true },
+    { label: "검색 컬럼 B (가중치 B)", render: (t) => TARGET_INFO[t].columnB, mono: true },
+  ];
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">대상 소개</h2>
+      <p className={help}>
+        건수와 인덱스는 지금 DB 에서 조회한 값이다 (count(*), pg_indexes). 장별 SQL 을 실행한 뒤 새로고침하면 바뀐다.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className={cell}></th>
+              {TARGETS.map((t) => (
+                <th key={t} className={col(t)}>
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th className={cell}>건수</th>
+              {TARGETS.map((t) => (
+                <td key={t} className={col(t)}>
+                  {info[t].count.toLocaleString("ko-KR")}건
+                </td>
+              ))}
+            </tr>
+            {textRows.map((row) => (
+              <tr key={row.label}>
+                <th className={cell}>{row.label}</th>
+                {TARGETS.map((t) => (
+                  <td key={t} className={`${col(t)} ${row.mono ? "font-mono" : ""}`}>
+                    {row.render(t)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr>
+              <th className={cell}>현재 인덱스</th>
+              {TARGETS.map((t) => (
+                <td key={t} className={col(t)} data-testid={`indexes-${t}`}>
+                  <ul className="space-y-1">
+                    {info[t].indexes.map((index) => (
+                      <li key={index.name}>
+                        <span className="font-mono">{index.name}</span>
+                        <div className="font-mono text-xs text-zinc-600 dark:text-zinc-400">{index.def}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <th className={cell}>데이터 특징</th>
+              {TARGETS.map((t) => (
+                <td key={t} className={col(t)}>
+                  {TARGET_INFO[t].traits}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <th className={cell}>학습 포인트</th>
+              {TARGETS.map((t) => (
+                <td key={t} className={col(t)}>
+                  {TARGET_INFO[t].point}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className={help}>
+        search_vector 는 컬럼 A·B 를 to_tsvector(&apos;simple&apos;, ...) 로 바꿔 가중치 A·B 를 붙인 생성 컬럼이다 (FTS 방식이
+        사용). ILIKE·pg_trgm 은 두 컬럼을 직접 검색한다.
+      </p>
+    </section>
   );
 }
 
@@ -167,27 +619,49 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
 
   let content;
   if (q.length === 0) {
-    content = <p className="text-sm">검색어를 입력하세요.</p>;
+    content = (
+      <p className="text-sm">
+        검색어를 입력하세요. 처음이라면 위 추천 검색어에서 <strong>검색</strong> 과 <strong>검색은</strong> 을 차례로 눌러 결과
+        건수를 비교해 보자.
+      </p>
+    );
   } else if (q.length > MAX_QUERY_LENGTH) {
     content = <p className="text-sm">검색어는 {MAX_QUERY_LENGTH}자 이하로 입력하세요.</p>;
   } else {
-    let result: SearchResult | null = null;
-    let error = "";
-    try {
-      result = await runSearch(def, q);
-    } catch (e) {
-      error = String(e);
-    }
-    content = result ? <ResultView def={def} q={q} result={result} /> : <ErrorBox message={error} />;
+    // 4가지 방식을 모두 실행하고, 상세 결과는 선택한 방식의 실행 결과를 그대로 쓴다
+    const runs = await runAllModes(target, q);
+    const run = runs.find((r) => r.mode === mode)!;
+    content = (
+      <>
+        <RunCompare runs={runs} mode={mode} />
+        {run.result ? (
+          <ResultView mode={mode} def={run.def} q={q} result={run.result} />
+        ) : (
+          <ErrorBox message={run.error} />
+        )}
+      </>
+    );
+  }
+
+  let tableInfo: Record<Target, TableInfo> | null = null;
+  let tableError = "";
+  try {
+    tableInfo = await getTableInfo();
+  } catch (e) {
+    tableError = String(e);
   }
 
   return (
-    <div className="space-y-6">
-      <SearchForm q={q} mode={mode} target={target} />
+    <div className="space-y-8">
+      {/* 추천 검색어(Link)로 이동하면 폼이 유지되므로, key 로 다시 만들어 defaultValue 를 새 값으로 채운다 */}
+      <SearchForm key={`${q}|${mode}|${target}`} q={q} mode={mode} target={target} />
+      <Recommended q={q} mode={mode} target={target} />
       <p className="text-sm">
-        <strong>{MODE_LABELS[mode]}</strong> — {def.description}
+        <strong>{MODE_LABELS[mode]}</strong> — {def.description} <GuideLink mode={mode} />
       </p>
       {content}
+      <FeatureTable mode={mode} />
+      {tableInfo ? <TargetTable info={tableInfo} target={target} /> : <ErrorBox message={tableError} />}
     </div>
   );
 }
@@ -199,6 +673,7 @@ export default function PlaygroundPage({ searchParams }: PageProps<"/playground"
         ← 홈으로
       </Link>
       <h1 className="text-3xl font-semibold">검색 방식 비교 (playground)</h1>
+      <Usage />
       <Suspense fallback={<p>불러오는 중...</p>}>
         <Playground searchParams={searchParams} />
       </Suspense>
