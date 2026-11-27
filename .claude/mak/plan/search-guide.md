@@ -97,7 +97,7 @@ docs/guide/*.md ─→ Next.js /guide/[slug] 에서 렌더링
 ## 4. Phase 구성 및 의존 관계
 
 ```
-P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) → P3 실무 기능(07장) → P4 성능(08장)
+P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) → P3 실무 기능(07장) → P4 성능·비교(08·09장)
 ```
 
 | Phase | 하위 문서 | 범위 | 브레인스토밍 대응 |
@@ -106,7 +106,7 @@ P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) →
 | P1 | `search-guide-1-basic-fts.md` | 샘플 데이터, 01장(검색 확장)·02~05장, `/playground` | A, C |
 | P2 | `search-guide-2-korean.md` | 06장, 한국어 확장 이미지 | B |
 | P3 | `search-guide-3-features.md` (진입 시 작성) | 07장, `/features/*` | D |
-| P4 | `search-guide-4-perf.md` (진입 시 작성) | 08장, 대량 데이터, `/bench` | E |
+| P4 | `search-guide-4-perf.md` (진입 시 작성) | 08장, 대량 데이터, `/bench`, 09장 검색엔진 비교(사용자 요청 추가) | E |
 
 - 각 Phase는 이전 Phase 완료 후 진입하며, 진입 시점에 하위 문서를 작성한다. 하위 문서 없이 구현하지 않는다.
 - 각 Phase 결과물을 사용자가 확인한 뒤 추가 작업 여부를 결정한다.

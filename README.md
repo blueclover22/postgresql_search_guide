@@ -86,7 +86,7 @@ docker compose exec db psql -U search -d search_guide -f /chapters/08_perf.sql
 
 ## 챕터 로드맵
 
-> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어)·P3(실무 기능)·P4(성능) 작성** — 00~08장과 playground(6방식), 실무 기능 화면 4개, 성능 비교 화면(/bench)이 작성되어 있습니다. 09장(검색엔진 비교)은 이후 단계에서 추가됩니다.
+> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어)·P3(실무 기능)·P4(성능·비교) 작성** — 00~09장과 playground(6방식), 실무 기능 화면 4개, 성능 비교 화면(/bench)이 작성되어 있습니다.
 
 | 장 | 주제 | 상태 |
 | :--- | :--- | :--- |
@@ -99,7 +99,7 @@ docker compose exec db psql -U search -d search_guide -f /chapters/08_perf.sql
 | 06 | 한국어 검색 (`pg_bigm`, PGroonga) | 작성됨 |
 | 07 | 실무 기능 (자동완성·오타 교정·동의어·패싯·페이지네이션) | 작성됨 |
 | 08 | 성능과 운영 (100만 건 인덱스 전/후·생성 비용·순위 비용·정기 작업) | 작성됨 |
-| 09 | 검색엔진 비교와 선택 | 예정 |
+| 09 | 검색엔진 비교와 선택 (Elasticsearch·OpenSearch·Solr·Meilisearch·Typesense 와 장단점) | 작성됨 |
 
 ## 디렉터리 구조
 

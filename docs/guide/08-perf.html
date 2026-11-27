@@ -19,7 +19,7 @@
 <nav class="nav">
   <a href="00-setup.html">목차 (00장)</a>
   <a href="07-features.html">← 이전: 07. 실무 기능</a>
-  <span class="disabled">다음: 09. 검색엔진 비교와 선택 (작성 예정)</span>
+  <a href="09-compare.html">다음: 09. 검색엔진 비교와 선택 →</a>
 </nav>
 
 <h1>08. 성능과 운영 — 100만 건 인덱스 전/후 · 생성 비용 · 순위 비용 · 정기 작업</h1>
@@ -591,7 +591,7 @@ SELECT cron.schedule('refresh-terms', '0 3 * * *',
 # 외부 cron (예: 리눅스 crontab)
 0 3 * * * psql -U search -d search_guide \
   -c "REFRESH MATERIALIZED VIEW CONCURRENTLY product_terms"</code></pre>
-<p class="callout">쓰기가 매우 많아 행마다 인덱스를 고치는 비용이 문제가 되거나, 검색을 DB 와 따로 늘려야 하면 검색을 별도 검색엔진으로 나누는 것을 검토한다. 대신 그림 8-5 의 지연과 동기화를 관리해야 한다 — 비교는 09장(작성 예정)에서 다룬다.</p>
+<p class="callout">쓰기가 매우 많아 행마다 인덱스를 고치는 비용이 문제가 되거나, 검색을 DB 와 따로 늘려야 하면 검색을 별도 검색엔진으로 나누는 것을 검토한다. 대신 그림 8-5 의 지연과 동기화를 관리해야 한다 — 비교는 <a href="09-compare.html">09장</a>에서 다룬다.</p>
 
 <h2><span class="step-no">④</span>실행할 SQL</h2>
 <p>파일 전체: <code>db/chapters/08_perf.sql</code>. 여러 번 실행해도 된다 — 데이터는 <code>products_big</code> 이 비어 있을 때만 만들고, 인덱스는 8-2 에서 지우고 8-3 에서 다시 만든다.</p>
@@ -652,13 +652,13 @@ NOTICE:  PGroonga 인덱스 없음: 5초 안에 끝나지 않아 중단했다 (c
 <ul>
   <li>100만 건에서 인덱스는 일치가 적은 검색을 수십~수백 배 빠르게 한다. 대신 크기·생성 시간·쓰기 비용을 내고, 일치가 많은 순위 정렬처럼 줄여 주지 못하는 비용도 있다.</li>
   <li>PostgreSQL 의 인덱스는 COMMIT 즉시 반영되어 정기 색인이 없다. 대신 대기 목록·MV·통계·인덱스 크기를 정기적으로 챙긴다.</li>
-  <li>다음 단계(09장, 작성 예정): PostgreSQL 검색과 별도 검색엔진의 비교와 선택.</li>
+  <li>다음 단계(<a href="09-compare.html">09장</a>): PostgreSQL 검색과 별도 검색엔진의 비교와 선택.</li>
 </ul>
 
 <nav class="nav nav-bottom">
   <a href="00-setup.html">목차 (00장)</a>
   <a href="07-features.html">← 이전: 07. 실무 기능</a>
-  <span class="disabled">다음: 09. 검색엔진 비교와 선택 (작성 예정)</span>
+  <a href="09-compare.html">다음: 09. 검색엔진 비교와 선택 →</a>
 </nav>
 </main>
 </body>
