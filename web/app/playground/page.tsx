@@ -550,7 +550,7 @@ function Usage() {
       </ol>
       <p>
         준비: DB 가 실행 중이어야 한다 (저장소 루트에서 <code className="font-mono">docker compose up -d db</code>). 실행 계획은
-        현재 인덱스에 따라 달라진다 — ④ 블록의 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다. pg_bigm·PGroonga 방식은 두
+        현재 인덱스에 따라 달라진다 — 아래 ‘방식 비교 · 특징표 · 대상 소개’ 블록의 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다. pg_bigm·PGroonga 방식은 두
         확장이 들어 있는 P2 이미지가 필요하다 — 실행 실패가 나오면 {REBUILD_HINT}.
       </p>
       <details>
@@ -1013,7 +1013,8 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
         ))}
 
       <LearnBlock
-        number={4}
+        // 검색 전·오류일 때는 ①~③ 블록이 없으므로 ① 부터 센다
+        number={run?.result ? 4 : 1}
         title="방식 비교 · 특징표 · 대상 소개"
         summary="같은 검색어를 6방식으로 모두 실행해 건수·시간·scan 을 한 표로 비교한다."
         detail="건수는 LIMIT 20 상한이라 20건은 '20건 이상' 으로 읽는다. 건수가 많다고 좋은 검색은 아니다."
