@@ -51,7 +51,7 @@ const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = 
   { q: "\"전문 검색\"", mode: "fts_rank", target: "articles", point: "큰따옴표 = 구절 검색: 두 단어가 이 순서로 붙어야 한다 ('전문' <-> '검색'). 이 데이터에서는 따옴표 없이도 1건이라 건수는 같다." },
   { q: "무선 이어폰", mode: "fts_rank", target: "products", point: "두 단어가 모두 있는 상품 17건을 ts_rank 순으로, 찾은 단어는 강조. 인덱스가 있으면 Bitmap Index Scan." },
   { q: "이어펀", mode: "trgm", target: "products", point: "오타로 이어폰 상품을 찾지만 Seq Scan — trgm 인덱스는 name 에만 있어 description 과의 OR 조건은 인덱스를 못 탄다." },
-  { q: "무선 이어폰", mode: "pgroonga", target: "products", point: "상품에는 PGroonga 인덱스가 없어 Seq Scan — 17건을 찾지만 1~2초 걸리고 score 는 모두 0 이다." },
+  { q: "무선 이어폰", mode: "pgroonga", target: "products", point: "상품에도 06장 SQL 이 PGroonga 인덱스(products_pgroonga_idx)를 만든다 — Index Scan 으로 약 1 ms, score 가 나온다. 인덱스를 지우면 Seq Scan 약 1.7초·score 0." },
 ];
 
 // 방식 특징표 (02~06장 내용 요약)
@@ -101,7 +101,7 @@ const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank
     typo: "X — 조각이 그대로 이어져 있어야 한다",
     particle: "pg_bigm 과 같다 — 줄기 부분 일치로 해결, 조사까지 넣으면 그 형태만 ('검색은' 2건)",
     rank: "pgroonga_score 순 — PGroonga 인덱스로 처리될 때만 값이 있고, 그 외(Seq Scan)는 모두 0",
-    index: "pgroonga — articles 의 ARRAY[title, body] 식 인덱스를 06장 SQL 이 만든다. products 에는 없어 Seq Scan(느림)·score 0",
+    index: "pgroonga — 06장 SQL 이 articles 의 ARRAY[title, body], products 의 ARRAY[name, description] 식 인덱스를 만든다",
     fit: "한국어·다국어 전문 검색, OR·-제외 문법과 점수가 함께 필요한 검색",
   },
 };
@@ -281,7 +281,7 @@ const COLUMN_HELP: Record<Mode, string> = {
   bigm:
     "score = bigm_similarity(검색어, 제목) — 두 문자열의 2글자 조각이 겹치는 비율(0~1). 문자열 전체끼리 비교하므로 짧은 제목에서만 의미 있는 값이 나온다. 긴 본문과 비교하면 0.03 안팎으로 아주 작아 점수로 쓰지 않았다 — 그래서 본문에만 검색어가 있는 글은 score 가 0 에 가깝고 아래쪽에 온다.",
   pgroonga:
-    "score = pgroonga_score — Groonga 가 계산한 점수로, 검색어가 많이 나올수록 크다. PGroonga 인덱스(articles_pgroonga_idx, 식 ARRAY[title, body])로 처리될 때만 값이 있고, 인덱스 없이 Seq Scan 으로 찾으면 모두 0 이다 (products 는 인덱스가 없어 항상 0 — 이때 순서는 id 순).",
+    "score = pgroonga_score — Groonga 가 계산한 점수로, 검색어가 많이 나올수록 크다. PGroonga 인덱스(articles_pgroonga_idx · products_pgroonga_idx)로 처리될 때만 값이 있고, 인덱스 없이 Seq Scan 으로 찾으면 모두 0 이다 (06장 SQL 을 실행하지 않아 인덱스가 없으면 products 도 0 — 이때 순서는 id 순).",
 };
 
 // PGroonga 방식인데 score 가 모두 0 이면 인덱스 없이(Seq Scan) 찾은 것이다
@@ -360,8 +360,8 @@ function ResultGuide({ mode, result }: { mode: Mode; result: SearchResult }) {
       {pgroongaWithoutIndex(mode, result) && (
         <p className="rounded border border-amber-500 bg-amber-50 p-2 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           score 가 모두 0 이다 — 이번 검색은 PGroonga 인덱스를 쓰지 않고 Seq Scan 으로 찾았다 (실행 결과의 EXPLAIN 확인).
-          상품(products)에는 PGroonga 인덱스가 없어서 항상 이렇게 되고, 글(articles)이라면 06장 SQL 로 articles_pgroonga_idx 를
-          만들면 점수가 나온다.
+          06장 SQL 을 실행하면 articles_pgroonga_idx · products_pgroonga_idx 가
+          만들어져 점수가 나온다.
         </p>
       )}
     </GuideSection>
@@ -465,8 +465,8 @@ function Usage() {
           <p>
             처음에는 기본키 인덱스만 있다. 각 장 SQL 은 products 에 그 장의 인덱스를 지우고 다시 만든다. 저장소 루트에서 02 →
             03 → 04 순서로 실행하면 세 인덱스(text_pattern_ops B-tree, trgm GIN, search_vector GIN)가 모두 생긴다 (05장은
-            04장과 같은 인덱스를 다시 만든다). 06장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를 만든다 (products 에는
-            만들지 않는다).
+            04장과 같은 인덱스를 다시 만든다). 06장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를, products 에 PGroonga 인덱스(products_pgroonga_idx)를
+            만든다 (products 에 pg_bigm 인덱스는 만들지 않는다).
           </p>
           <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
             {INDEX_COMMANDS}
@@ -633,8 +633,8 @@ function CompareGuide({ open }: { open: boolean }) {
         </li>
         <li>
           PGroonga 인덱스는 플래너가 비용을 아주 낮게 보기 때문에 120건뿐인 글(articles)에서도 Index Scan 을 고른다. pg_bigm 은
-          다른 GIN 인덱스처럼 작은 표에서는 Seq Scan 이 정상이다. 상품(products)에는 두 확장의 인덱스가 없어 Seq Scan 이고, 특히
-          PGroonga 는 인덱스 없이 &amp;@~ 를 한 행씩 검사해 1~2초가 걸린다.
+          다른 GIN 인덱스처럼 작은 표에서는 Seq Scan 이 정상이다. 상품(products)에는 pg_bigm 인덱스가 없어 bigm 은 Seq Scan 이다. products 의 PGroonga 는 06장 SQL 이 인덱스를 만들어 약 1 ms 지만, 인덱스가 없으면
+          &amp;@~ 를 한 행씩 검사해 1~2초가 걸린다.
         </li>
         <li>
           글(articles)처럼 작은 표는 인덱스가 있어도 Seq Scan 이 더 싸다고 판단하는 것이 정상이다. 인덱스 효과는

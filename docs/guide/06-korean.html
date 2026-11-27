@@ -278,7 +278,7 @@
     <text x="598" y="86" class="sm">• 조각 목록으로 후보를 찾아</text>
     <text x="598" y="106" class="sm">• 점수(pgroonga_score)를 계산</text>
     <text x="598" y="132" class="sm tm">파일: DB 디렉터리의 pgrn* (15개)</text>
-    <text x="598" y="152" class="sm tm">119 MB — 미리 크게 잡아 두는 크기</text>
+    <text x="598" y="152" class="sm tm">119 MB (articles 만) — 미리 크게 잡음</text>
     <path class="ln-ok" d="M711,166 L711,206" marker-end="url(#ar)"/>
     <rect class="box-ok" x="582" y="212" width="258" height="58" rx="10"/>
     <text x="711" y="236" text-anchor="middle" class="sm b">결과 28건 · 0.83 ms</text>
@@ -314,6 +314,7 @@
     <tr><td><code>articles_body_bigm_idx</code></td><td>body (gin_bigm_ops)</td><td>208 kB</td></tr>
     <tr><td><code>articles_title_bigm_idx</code></td><td>title (gin_bigm_ops)</td><td>64 kB</td></tr>
     <tr><td><code>articles_pgroonga_idx</code></td><td>ARRAY[title, body] (pgroonga)</td><td><code>pg_relation_size</code> 0 bytes — Groonga 파일 15개 합계 약 119 MB</td></tr>
+    <tr><td><code>products_pgroonga_idx</code></td><td>ARRAY[name, description] (pgroonga)</td><td>0 bytes — Groonga 파일이 20개 · 약 157 MB 로 늘어남 (+약 38 MB). 1만 건 검색 1722 ms(Seq Scan) → 1.03 ms(Index Scan)</td></tr>
   </tbody>
 </table>
 <p class="callout">Groonga 는 파일을 처음부터 크게 잡아 두므로 120건짜리 표에서도 크게 나온다. 데이터가 늘어날 때의 증가량은 이 숫자와 다르다.</p>
@@ -437,7 +438,7 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=bigm&amp;target=articles">pg_bigm · 글 · "검색"</a> — 비교표에서 FTS 11건 vs pg_bigm·PGroonga 20건(최대치, 실제 28건). 결과에 "검색은·검색을·검색엔진" 글이 섞여 나온다.</li>
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%EC%9D%80&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색은"</a> — 조사까지 넣으면 pg_bigm·PGroonga 도 2건. pg_trgm 만 20건(유사도)인 것도 확인한다.</li>
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%20OR%20%EB%85%B8%ED%8A%B8%EB%B6%81&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색 OR 노트북"</a> — 쿼리 문법 OR. score(pgroonga_score) 순 정렬과 <code>Index Scan using articles_pgroonga_idx</code> 를 확인한다.</li>
-  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — products 에는 PGroonga 인덱스가 없다: Seq Scan, 1초 이상, score 는 모두 0 (그림 6-5 의 빨간 경로).</li>
+  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — 06장 SQL 의 5-1 절이 products 에도 <code>products_pgroonga_idx</code> 를 만든다: Index Scan 약 1 ms, score 가 나온다. 인덱스를 지우면 Seq Scan 약 1.7초·score 0 (그림 6-5 의 빨간 경로).</li>
 </ul>
 
 <h2><span class="step-no">⑤</span>정리</h2>

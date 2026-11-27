@@ -213,3 +213,4 @@
 
 - 06장 SQL 에 `products_pgroonga_idx` (`USING pgroonga ((ARRAY[name, description]))`) 추가 — 멱등. playground pgroonga/products 가 인덱스로 처리되어 score 가 의미 있는 값이 되고 수 ms 로 빨라진다. Groonga 파일 증가분을 실측해 06장 가이드 인덱스 크기 표에 반영.
 - verify: EXPLAIN 에 `products_pgroonga_idx`, `무선 이어폰` pgroonga/products score ≠ 0, 실행 시간 측정값 기록.
+- 결과(2026-11-27 ✅): EXPLAIN `Index Scan using products_pgroonga_idx`, 1722 ms → 1.03 ms, "무선 이어폰" score 4. Groonga 파일 15개 119 MB → 20개 157 MB(+38 MB). playground products 전체 방식 비교 4.3 초 → 0.47 초.

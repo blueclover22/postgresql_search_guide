@@ -143,6 +143,22 @@ SELECT w AS 검색어,
 FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', '포스트그래스']) AS w;
 RESET pg_trgm.word_similarity_threshold;
 
+\echo '== 5-1. products 에도 PGroonga 인덱스 (playground pgroonga/products 용) =='
+-- 인덱스가 없으면 1만 건을 Seq Scan 하며 &@~ 를 행마다 계산해 약 2초가 걸리고 score 는 0 이다.
+-- articles 와 같은 식(ARRAY[name, description])으로 만들어야 playground 쿼리가 이 인덱스를 쓴다.
+DROP INDEX IF EXISTS products_pgroonga_idx;
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT count(*) FROM products WHERE ARRAY[name, description] &@~ '무선 이어폰';
+
+CREATE INDEX IF NOT EXISTS products_pgroonga_idx ON products USING pgroonga ((ARRAY[name, description]));
+ANALYZE products;
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT count(*) FROM products WHERE ARRAY[name, description] &@~ '무선 이어폰';
+SELECT id, name, pgroonga_score(tableoid, ctid) AS score
+FROM products WHERE ARRAY[name, description] &@~ '무선 이어폰'
+ORDER BY score DESC, id LIMIT 3;
+
 \echo '== 6. 인덱스 크기 비교 (articles) =='
 SELECT c.relname AS index_name,
        pg_size_pretty(pg_relation_size(c.oid)) AS size
