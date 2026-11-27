@@ -83,7 +83,7 @@ docs/guide/*.md ─→ Next.js /guide/[slug] 에서 렌더링
 | FTS (내장, 확장 아님) | P1 |
 | `pg_trgm` (contrib) | P0 설치, P1 사용 |
 | `pg_bigm`, PGroonga (커스텀 이미지) | P2 |
-| `fuzzystrmatch`, `btree_gin` (contrib) | P3·P4 (진입 시 확정) |
+| `fuzzystrmatch`, `btree_gin` (contrib) | P3 (07장 SQL 에서 활성화) |
 | `pgvector` | 범위 밖 |
 
 - 01장(검색 확장) 가이드에 위 내용을 "검색 확장 지도" 그림으로 포함한다 (2026-11-27 장 번호 재편으로 00장에서 분리 — `search-guide-2-korean.md` §11).

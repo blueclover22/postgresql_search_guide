@@ -449,13 +449,13 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
     <tr><td>"검색은" 으로 검색하면 2건</td><td>n-gram 은 글자 그대로 일치</td><td>검색어에서 조사를 뺀다 / 근본 해결은 형태소 분석(소개만)</td></tr>
     <tr><td>2글자 검색어가 trgm 인덱스로 안 걸러짐</td><td>3글자 조각이 안 나옴</td><td>pg_bigm 인덱스 — 후보 120행 → 27행</td></tr>
     <tr><td>점수로 정렬하고 싶음</td><td>LIKE 는 점수가 없음</td><td>pgroonga_score (인덱스 식 그대로) / 제목은 bigm_similarity</td></tr>
-    <tr><td>노트북 ↔ 랩탑</td><td>동의어</td><td>어느 방식도 해결하지 않는다 — 동의어 사전이 필요 (이 가이드 범위 밖)</td></tr>
+    <tr><td>노트북 ↔ 랩탑</td><td>동의어</td><td>이 장의 방식으로는 해결하지 않는다 — 07장의 동의어 사전(ko_search)으로 해결한다</td></tr>
   </tbody>
 </table>
 <ul>
   <li>pg_bigm 은 기존 LIKE 쿼리를 그대로 두고 인덱스만 추가하고 싶을 때, PGroonga 는 쿼리 문법·점수까지 포함한 검색 엔진이 필요할 때 고른다.</li>
   <li>설치 위치는 01장의 <a href="01-extensions.html#ext-map">검색 확장 지도</a> 참고.</li>
-  <li>다음 단계(07장, P3 예정): 자동완성·오타 교정·패싯·페이지네이션 같은 실무 기능.</li>
+  <li>다음 단계(<a href="07-features.html">07장</a>): 자동완성·오타 교정·동의어·패싯·페이지네이션 같은 실무 기능.</li>
 </ul>
 
 <nav class="nav nav-bottom">
