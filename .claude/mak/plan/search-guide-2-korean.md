@@ -74,7 +74,7 @@
 | `pgroonga` | `ARRAY[title, body] &@~ $1` (또는 컬럼별 `&@~`), `pgroonga_score(tableoid, ctid)` | score DESC, id |
 
 - `MODES`·`MODE_LABELS`·특징표·추천 검색어·0건 안내·관련 장 링크(05장)에 반영. 비교표는 6행.
-- 추천어 추가: `검색은`(bigm·pgroonga 로 조사 문제 해결 확인) 등 — 실측 후 확정.
+- 추천어: `검색`(bigm·pgroonga 28건 vs FTS 11건 — 줄기 부분 일치로 조사 문제 해결), `검색은`(bigm·pgroonga 도 2건 — 조사까지 넣으면 그대로 일치하는 글만 찾는 한계, trgm word_similarity 만 28건). 그 외 실측 후 확정.
 - products 는 한국어 확장 인덱스가 없으므로 Seq Scan — 특징표/해석 문구에 명시.
 - `pgroonga_score` 는 pgroonga 인덱스 사용 시에만 의미 있는 값 — 인덱스 없을 때 0 이 나오면 화면 설명에 명시 (구현 시 확인).
 - 안전 원칙(P1 §3.3) 유지: 사용자 입력은 `$1` 만, READ ONLY 트랜잭션.
@@ -114,10 +114,10 @@
 
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
-| 1 | 이미지 빌드 | `docker compose up -d --build db` → healthy, `\dx` 에 pg_trgm·pg_bigm·pgroonga, articles 120 / products 10,000 유지, 이미지에 gcc 없음(`which gcc` 실패) | ⬜ todo |
-| 2 | 05장 SQL | `-v ON_ERROR_STOP=1` 2회 연속 성공, 인덱스 생성 후 EXPLAIN 에 `articles_body_bigm_idx`·`articles_pgroonga_idx` 사용, "검색은" 이 bigm·pgroonga 에서 "검색" 포함 글을 찾음 | ⬜ todo |
+| 1 | 이미지 빌드 | `docker compose up -d --build db` → healthy, `\dx` 에 pg_trgm·pg_bigm·pgroonga, articles 120 / products 10,000 유지, 이미지에 gcc 없음(`which gcc` 실패) | ✅ done |
+| 2 | 05장 SQL | `-v ON_ERROR_STOP=1` 2회 연속 성공, 인덱스 생성 후 EXPLAIN 에 `articles_body_bigm_idx`·`articles_pgroonga_idx` 사용, "검색은" 이 bigm·pgroonga 에서 "검색" 포함 글을 찾음 | ✅ done |
 | 3 | 가이드 05 + 연결 | ego-browser 로 http·file:// 그림·CSS·라이트/다크·04→05 링크 정상, 00장 확장 지도 갱신, 홈 목록에 05장 | ⬜ todo |
-| 4 | playground 6모드 | `pnpm lint`·`pnpm build` 통과, ego-browser 로 비교표 6행·특징표·추천어(검색은) 동작, bigm·pgroonga 결과·score 표시 | ⬜ todo |
+| 4 | playground 6모드 | `pnpm lint`·`pnpm build` 통과, ego-browser 로 비교표 6행·특징표·추천어(검색·검색은) 동작, bigm·pgroonga 결과·score 표시 | ⬜ todo |
 | 5 | 새 볼륨 재현 | `docker compose down -v` → `up -d --build db` 후 init 에서 확장 3개 생성, 01~05장 SQL 순서대로 성공 | ⬜ todo |
 
 ### 5.1 자동 검증
@@ -152,3 +152,14 @@
 - `.claude/mak/plan/search-guide-1-basic-fts.md` §3.3~3.5, §9 — playground·가이드·테마 구조
 - pg_bigm: https://github.com/pgbigm/pg_bigm
 - PGroonga: https://pgroonga.github.io/ , Groonga apt: https://packages.groonga.org/
+
+---
+
+## 9. 실측에 따른 설계 보정 (2026-11-27, Step 1–2 결과)
+
+- **전제 수정**: "bigm·PGroonga 는 조사와 무관하게 찾는다"는 틀렸다. `LIKE '%검색은%'`·`&@~ '검색은'` 은 "검색은" 이 그대로 있는 2건만 찾는다. 조사 문제를 푸는 방법은 **줄기만 넣는 부분 일치**(`검색` → FTS 11건 vs bigm·pgroonga 28건). 05장 가이드는 이 사실을 중심으로 설명하고, "검색은" 은 n-gram 방식의 한계 예시로 쓴다. 형태소 분석이 필요한 이유(조사 분리)로 연결.
+- `pgroonga_score` 는 PGroonga 인덱스로 처리될 때만 값이 있다(그 외 0). playground pgroonga 모드는 인덱스 식과 같은 `ARRAY[title, body] &@~ $1` 을 쓰고, products(인덱스 없음)는 score 0 임을 화면에 명시.
+- `&@~` 는 인덱스 없이도 동작(Seq Scan, 느림).
+- PGroonga 인덱스 크기는 `pg_relation_size` 가 0 — Groonga 파일(`pgrn*`) 합산으로 측정(약 119 MB, 사전 할당).
+- 2글자 패턴 `'%검색%'` 에서 trgm 인덱스는 후보를 거르지 못함(120행 후보, Recheck 93 제거) vs bigm 인덱스 27행 — 05장 핵심 비교 수치.
+- 05장 SQL 에 `articles_body_trgm_idx` 추가(비교용). playground bigm 모드의 `title OR body` 가 인덱스를 타도록 `articles_title_bigm_idx` 도 05장 SQL 에 추가한다 (2차 구현).
