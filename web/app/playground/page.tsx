@@ -118,7 +118,7 @@ const TARGET_INFO: Record<Target, { columnA: string; columnB: string; traits: st
     columnA: "name (상품명)",
     columnB: "description (설명)",
     traits: "generate_series 로 만든 가상 상품. '무선 이어폰 K-102' 처럼 형용사 + 상품 + 코드 조합이고 설명은 정해진 문장의 조합이다.",
-    point: "행이 많아 인덱스 효과가 보인다. 02~05장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다. 한국어 확장(pg_bigm·PGroonga) 인덱스는 만들지 않으므로 그 두 방식은 Seq Scan 이다.",
+    point: "행이 많아 인덱스 효과가 보인다. 02~05장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다. pg_bigm 인덱스는 만들지 않아 bigm 방식은 Seq Scan 이고, PGroonga 는 06장 SQL 이 products_pgroonga_idx 를 만든다.",
   },
 };
 

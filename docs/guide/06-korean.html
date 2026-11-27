@@ -433,10 +433,10 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
 <p class="callout">위 실행 계획은 읽기 쉽도록 <code>cost=…</code>·Buffers 부분을 줄였다. 시간(ms)은 실행할 때마다 조금씩 다르다.</p>
 
 <h2><span class="step-no">④</span>playground 에서 해보기</h2>
-<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다. 실행 비교표에는 6방식이 모두 나오고, 결과는 최대 20건까지만 센다.</p>
+<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다. 기본 검색은 고른 방식 하나만 실행한다. 아래 앞의 두 링크는 "전체 방식 비교"를 켠 상태(<code>compare=1</code>)로 열려 6방식 비교표가 나오고, 비교표 건수는 최대 20건까지만 센다.</p>
 <ul class="try">
-  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=bigm&amp;target=articles">pg_bigm · 글 · "검색"</a> — 비교표에서 FTS 11건 vs pg_bigm·PGroonga 20건(최대치, 실제 28건). 결과에 "검색은·검색을·검색엔진" 글이 섞여 나온다.</li>
-  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%EC%9D%80&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색은"</a> — 조사까지 넣으면 pg_bigm·PGroonga 도 2건. pg_trgm 만 20건(유사도)인 것도 확인한다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=bigm&amp;target=articles&amp;compare=1">pg_bigm · 글 · "검색"</a> — 비교표에서 FTS 11건 vs pg_bigm·PGroonga 20건(최대치, 실제 28건). 결과에 "검색은·검색을·검색엔진" 글이 섞여 나온다.</li>
+  <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%EC%9D%80&amp;mode=pgroonga&amp;target=articles&amp;compare=1">PGroonga · 글 · "검색은"</a> — 조사까지 넣으면 pg_bigm·PGroonga 도 2건. pg_trgm 만 20건(유사도)인 것도 확인한다.</li>
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%20OR%20%EB%85%B8%ED%8A%B8%EB%B6%81&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색 OR 노트북"</a> — 쿼리 문법 OR. score(pgroonga_score) 순 정렬과 <code>Index Scan using articles_pgroonga_idx</code> 를 확인한다.</li>
   <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — 06장 SQL 의 5-1 절이 products 에도 <code>products_pgroonga_idx</code> 를 만든다: Index Scan 약 1 ms, score 가 나온다. 인덱스를 지우면 Seq Scan 약 1.7초·score 0 (그림 6-5 의 빨간 경로).</li>
 </ul>

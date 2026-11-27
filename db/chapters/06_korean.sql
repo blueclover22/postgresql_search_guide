@@ -144,7 +144,7 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
 RESET pg_trgm.word_similarity_threshold;
 
 \echo '== 5-1. products 에도 PGroonga 인덱스 (playground pgroonga/products 용) =='
--- 인덱스가 없으면 1만 건을 Seq Scan 하며 &@~ 를 행마다 계산해 약 2초가 걸리고 score 는 0 이다.
+-- 인덱스가 없으면 1만 건을 Seq Scan 하며 &@~ 를 행마다 계산해 약 1.7초가 걸리고 score 는 0 이다.
 -- articles 와 같은 식(ARRAY[name, description])으로 만들어야 playground 쿼리가 이 인덱스를 쓴다.
 DROP INDEX IF EXISTS products_pgroonga_idx;
 EXPLAIN (ANALYZE, COSTS OFF)
