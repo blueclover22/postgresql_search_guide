@@ -93,7 +93,7 @@ export default function Home() {
           — ILIKE / pg_trgm / FTS / FTS+순위 / pg_bigm / PGroonga 6가지 검색 방식을 같은 검색어로 비교한다.
         </p>
         <ul className="list-disc pl-6 text-sm">
-          <li>추천 검색어를 누르거나 직접 입력하면 6방식의 결과 건수·실행 시간·scan 방식을 한 표로 비교한다.</li>
+          <li>추천 검색어를 누르거나 직접 입력하면 선택한 방식의 결과·SQL·EXPLAIN 을 보여 주고, "전체 방식 비교" 버튼으로 6방식의 건수·실행 시간·scan 방식을 한 표로 비교한다.</li>
           <li>고른 방식은 결과 표, 실행한 SQL, EXPLAIN 실행 계획까지 보여 준다. 화면 위의 사용법을 따라 하면 된다.</li>
           <li>
             위 DB 연결 상태가 정상이어야 한다. 실행 계획은 인덱스에 따라 달라지므로, 각 장의 SQL 을 실행한 뒤 다시 확인해
