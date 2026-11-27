@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>01. LIKE / ILIKE 검색과 B-tree 인덱스</title>
+<title>02. LIKE / ILIKE 검색과 B-tree 인덱스</title>
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script>
 </head>
@@ -18,11 +18,11 @@
 <main>
 <nav class="nav">
   <a href="00-setup.html">목차 (00장)</a>
-  <a href="00-setup.html">← 이전: 00. 환경 세팅</a>
-  <a href="02-trgm.html">다음: 02. pg_trgm →</a>
+  <a href="01-extensions.html">← 이전: 01. 검색 확장</a>
+  <a href="03-trgm.html">다음: 03. pg_trgm →</a>
 </nav>
 
-<h1>01. LIKE / ILIKE 검색과 B-tree 인덱스</h1>
+<h1>02. LIKE / ILIKE 검색과 B-tree 인덱스</h1>
 <p class="lead">
   가장 단순한 검색은 "이 글자가 들어 있나?"를 묻는 것이다. SQL 의 <code>LIKE</code> 가 바로 그 일을 한다.
   이 장에서는 <code>LIKE</code> 패턴의 두 가지 모양과, 인덱스가 언제 도움이 되고 언제 전혀 도움이 안 되는지를 그림으로 본다.
@@ -77,7 +77,7 @@
     <text x="560" y="340" text-anchor="middle" class="sm tm">전체 5건</text>
     <text x="720" y="340" text-anchor="middle" class="sm tm">전체 14건</text>
   </svg>
-  <figcaption>그림 1-1. 굵은 색 글자가 "검색" 이 놓인 자리 (파랑 = 맨 앞, 보라 = 중간). <code>'검색%'</code> 는 맨 앞에 있을 때만, <code>'%검색%'</code> 는 어디에 있어도 찾는다.</figcaption>
+  <figcaption>그림 2-1. 굵은 색 글자가 "검색" 이 놓인 자리 (파랑 = 맨 앞, 보라 = 중간). <code>'검색%'</code> 는 맨 앞에 있을 때만, <code>'%검색%'</code> 는 어디에 있어도 찾는다.</figcaption>
 </figure>
 
 <h2><span class="step-no">②</span>단계별 도식</h2>
@@ -96,7 +96,7 @@
     <text x="540" y="100" class="b">7건</text>
     <text x="590" y="100" class="sm tm">대소문자 무시</text>
   </svg>
-  <figcaption>그림 1-2. articles 120건에서 같은 단어를 LIKE 와 ILIKE 로 찾은 결과.</figcaption>
+  <figcaption>그림 2-2. articles 120건에서 같은 단어를 LIKE 와 ILIKE 로 찾은 결과.</figcaption>
 </figure>
 
 <h3>2-2. 인덱스가 없으면 — 한 줄씩 전부 읽는다 (Seq Scan)</h3>
@@ -150,7 +150,7 @@
     <text x="826" y="200" class="sm tbad" transform="rotate(90 826 200)">10,000건 모두 검사</text>
     <text x="500" y="400" class="sm">Seq Scan · 1.710 ms · 버퍼 589개 · 9,657건 버림</text>
   </svg>
-  <figcaption>그림 1-3. 상품명 예시는 이해를 돕기 위한 것이다. 왼쪽은 정렬된 목록에서 시작 위치를 찾아 연속 구간만 읽고, 오른쪽은 "이어폰"이 어디에 있을지 모르니 전부 읽는다.</figcaption>
+  <figcaption>그림 2-3. 상품명 예시는 이해를 돕기 위한 것이다. 왼쪽은 정렬된 목록에서 시작 위치를 찾아 연속 구간만 읽고, 오른쪽은 "이어폰"이 어디에 있을지 모르니 전부 읽는다.</figcaption>
 </figure>
 <p>
   사전에서 "무선 이어폰"으로 시작하는 단어를 찾을 때 <em>무</em> → <em>무선</em> → <em>무선 이어폰</em> 으로 페이지를 좁혀 가는 것과 같다.
@@ -177,14 +177,14 @@
     <text x="20" y="142" class="sm">'%이어폰%' B-tree 있음</text>
     <rect class="bar-bad" x="250" y="126" width="515" height="24" rx="3"/>
     <text x="778" y="144" class="sm b">1.710</text>
-    <text x="250" y="178" class="sm tm">→ 부분 일치는 인덱스를 만들어도 그대로 Seq Scan. 해결은 02장 pg_trgm.</text>
+    <text x="250" y="178" class="sm tm">→ 부분 일치는 인덱스를 만들어도 그대로 Seq Scan. 해결은 03장 pg_trgm.</text>
   </svg>
-  <figcaption>그림 1-4. 실제 <code>EXPLAIN ANALYZE</code> 의 Execution Time. 측정할 때마다 조금씩 달라진다.</figcaption>
+  <figcaption>그림 2-4. 실제 <code>EXPLAIN ANALYZE</code> 의 Execution Time. 측정할 때마다 조금씩 달라진다.</figcaption>
 </figure>
 
 <h2><span class="step-no">③</span>실행할 SQL</h2>
-<p>파일 전체: <code>db/chapters/01_like.sql</code>. 저장소 루트에서 실행한다. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스(와 02장의 trigram 인덱스)를 지우고 다시 만든다.</p>
-<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql</code></pre>
+<p>파일 전체: <code>db/chapters/02_like.sql</code>. 저장소 루트에서 실행한다. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스(와 03장의 trigram 인덱스)를 지우고 다시 만든다.</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/02_like.sql</code></pre>
 <p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
 <p>핵심 부분:</p>
 <pre><code>-- '검색%'   : "검색" 으로 시작하는 제목만 찾는다
@@ -250,8 +250,8 @@ SELECT id, name FROM products WHERE name LIKE '%이어폰%';</code></pre>
 
 <nav class="nav nav-bottom">
   <a href="00-setup.html">목차 (00장)</a>
-  <a href="00-setup.html">← 이전: 00. 환경 세팅</a>
-  <a href="02-trgm.html">다음: 02. pg_trgm →</a>
+  <a href="01-extensions.html">← 이전: 01. 검색 확장</a>
+  <a href="03-trgm.html">다음: 03. pg_trgm →</a>
 </nav>
 </main>
 </body>

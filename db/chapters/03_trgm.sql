@@ -1,6 +1,6 @@
 -- =====================================================================
--- 02장. pg_trgm — 3글자 조각(trigram)으로 유사도 검색
--- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/02_trgm.sql
+-- 03장. pg_trgm — 3글자 조각(trigram)으로 유사도 검색
+-- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/03_trgm.sql
 -- 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
 -- =====================================================================
 
@@ -50,7 +50,7 @@ RESET pg_trgm.word_similarity_threshold;
 \echo '== 5. 인덱스 없이 실행 계획 확인 (products 10,000건) =='
 DROP INDEX IF EXISTS products_name_trgm_idx;
 
--- 부분 일치 ILIKE: 01장의 B-tree 로는 불가 → Seq Scan
+-- 부분 일치 ILIKE: 02장의 B-tree 로는 불가 → Seq Scan
 EXPLAIN ANALYZE
 SELECT id, name FROM products WHERE name ILIKE '%이어폰%';
 

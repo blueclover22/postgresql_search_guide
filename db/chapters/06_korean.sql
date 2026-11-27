@@ -1,6 +1,6 @@
 -- =====================================================================
--- 05장. 한국어 검색 — FTS simple / pg_trgm / pg_bigm / PGroonga 비교
--- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql
+-- 06장. 한국어 검색 — FTS simple / pg_trgm / pg_bigm / PGroonga 비교
+-- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql
 -- 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
 -- 대상: articles (120건)
 -- =====================================================================
@@ -66,7 +66,7 @@ CREATE INDEX IF NOT EXISTS articles_title_bigm_idx ON articles USING gin (title 
 ANALYZE articles;
 
 -- 인덱스 있음 (120건이라 enable_seqscan = off 로 인덱스 경로를 확인)
--- 2장의 trgm 인덱스와 달리 Recheck 로 버려지는 행이 거의 없다
+-- 3장의 trgm 인덱스와 달리 Recheck 로 버려지는 행이 거의 없다
 BEGIN;
 SET LOCAL enable_seqscan = off;
 EXPLAIN ANALYZE SELECT id FROM articles WHERE body LIKE '%검색%';
@@ -133,7 +133,7 @@ SELECT count(*) AS pgroonga_검색은 FROM articles WHERE ARRAY[title, body] &@~
 SELECT count(*) AS pgroonga_or     FROM articles WHERE ARRAY[title, body] &@~ '검색 OR 노트북';
 
 \echo '== 5. 4방식 비교: 검색어별 건수 =='
--- trgm 은 02장·playground 와 같은 word_similarity 0.5 기준
+-- trgm 은 03장·playground 와 같은 word_similarity 0.5 기준
 SET pg_trgm.word_similarity_threshold = 0.5;
 SELECT w AS 검색어,
        (SELECT count(*) FROM articles WHERE search_vector @@ plainto_tsquery('simple', w))       AS fts_simple,

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>05. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</title>
+<title>06. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</title>
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script>
 </head>
@@ -18,13 +18,13 @@
 <main>
 <nav class="nav">
   <a href="00-setup.html">목차 (00장)</a>
-  <a href="04-ranking.html">← 이전: 04. 순위와 하이라이트</a>
-  <span class="disabled">다음: 06. 실무 기능 (P3, 06장 예정)</span>
+  <a href="05-ranking.html">← 이전: 05. 순위와 하이라이트</a>
+  <span class="disabled">다음: 07. 실무 기능 (P3, 07장 예정)</span>
 </nav>
 
-<h1>05. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</h1>
+<h1>06. 한국어 검색 — 조사와 2글자 단어 (pg_bigm · PGroonga)</h1>
 <p class="lead">
-  03장의 FTS(<code>simple</code>)는 "검색"으로 찾으면 11건, "검색은"으로 찾으면 2건이었다. 한국어는 단어 뒤에 조사가 <strong>붙어서</strong> 쓰이기 때문이다.
+  04장의 FTS(<code>simple</code>)는 "검색"으로 찾으면 11건, "검색은"으로 찾으면 2건이었다. 한국어는 단어 뒤에 조사가 <strong>붙어서</strong> 쓰이기 때문이다.
   이 장에서는 같은 문제를 FTS <code>simple</code> / <code>pg_trgm</code> / <code>pg_bigm</code> / PGroonga 4가지로 비교한다.
   결론부터: pg_bigm·PGroonga 는 <strong>줄기("검색")만 넣는 부분 일치</strong>로 조사 문제를 피하고, 2글자 단어도 인덱스로 빠르게 찾는다.
   다만 조사까지 넣은 "검색은"은 여전히 2건이다 — 조사를 제대로 떼려면 형태소 분석이 필요하다.
@@ -64,14 +64,14 @@
     <text x="20" y="288" class="sm tm">해결 방향은 둘: ⓐ 단어를 글자 조각(n-gram)으로 잘라 부분 일치로 찾는다 (pg_trgm · pg_bigm · PGroonga)</text>
     <text x="20" y="310" class="sm tm">ⓑ 사전으로 어절을 "검색 + 은" 으로 나눠 조사를 버린다 (형태소 분석 — 이 장 마지막에 소개)</text>
   </svg>
-  <figcaption>그림 5-1. 영어는 단어 사이를 띄어 쓰지만 한국어는 조사를 붙여 쓴다. 공백으로만 자르면 "검색은", "검색을", "검색엔진이" 가 모두 다른 단어가 된다.</figcaption>
+  <figcaption>그림 6-1. 영어는 단어 사이를 띄어 쓰지만 한국어는 조사를 붙여 쓴다. 공백으로만 자르면 "검색은", "검색을", "검색엔진이" 가 모두 다른 단어가 된다.</figcaption>
 </figure>
 
 <h2><span class="step-no">②</span>단계별 도식</h2>
 
 <h3>2-1. 3글자 조각(pg_trgm) vs 2글자 조각(pg_bigm)</h3>
 <p>
-  02장의 <code>pg_trgm</code> 은 3글자씩, 이 장의 <code>pg_bigm</code> 은 <strong>2글자씩</strong> 자른다. 한국어는 "검색", "노트", "엔진" 처럼 2글자 단어가 아주 많아서 이 차이가 크다.
+  03장의 <code>pg_trgm</code> 은 3글자씩, 이 장의 <code>pg_bigm</code> 은 <strong>2글자씩</strong> 자른다. 한국어는 "검색", "노트", "엔진" 처럼 2글자 단어가 아주 많아서 이 차이가 크다.
 </p>
 <figure class="fig">
   <svg viewBox="0 0 860 340" role="img" aria-labelledby="fig52-t">
@@ -109,11 +109,11 @@
     <text x="20" y="298" class="sm tm">한글 조각은 <tspan class="mono">show_trgm</tspan> 에서 해시값(<tspan class="mono">0x2c2491</tspan> …)으로, <tspan class="mono">show_bigm</tspan> 에서는 글자 그대로 <tspan class="mono">{검색,색은,"은 "," 검"}</tspan> 로 보인다.</text>
     <text x="20" y="322" class="sm tm">PGroonga 의 기본 토크나이저(TokenBigram)도 한글을 2글자씩 자른다 → "검색", "색은", "은".</text>
   </svg>
-  <figcaption>그림 5-2. 같은 "검색은" 을 3글자 / 2글자로 자른 결과. 2글자 조각에는 "검색" 이 온전히 들어 있다.</figcaption>
+  <figcaption>그림 6-2. 같은 "검색은" 을 3글자 / 2글자로 자른 결과. 2글자 조각에는 "검색" 이 온전히 들어 있다.</figcaption>
 </figure>
 
 <h3>2-2. <code>'%검색%'</code> — trgm 인덱스는 거르지 못하고, bigm 인덱스는 거른다</h3>
-<p>articles 본문에서 <code>body LIKE '%검색%'</code> 를 찾을 때 각 방법이 확인하는 행 수다 (정답 27건, 05장 SQL 의 <code>EXPLAIN ANALYZE</code>).</p>
+<p>articles 본문에서 <code>body LIKE '%검색%'</code> 를 찾을 때 각 방법이 확인하는 행 수다 (정답 27건, 06장 SQL 의 <code>EXPLAIN ANALYZE</code>).</p>
 <figure class="fig">
   <svg viewBox="0 0 860 300" role="img" aria-labelledby="fig53-t">
     <title id="fig53-t">LIKE 검색 후보 행 수 비교</title>
@@ -140,7 +140,7 @@
     </g>
     <text x="20" y="288" class="sm tm">막대 1칸 = 5px/행. articles 는 120건뿐이라 확인용으로 <tspan class="mono">SET LOCAL enable_seqscan = off</tspan> 를 쓴 결과다 (그대로 두면 플래너는 Seq Scan 을 고른다).</text>
   </svg>
-  <figcaption>그림 5-3. trgm 인덱스는 "검색" 에서 조각을 뽑지 못해 120행을 모두 후보로 넘기고, bigm 인덱스는 "검색" 조각으로 정확히 27행만 넘긴다.</figcaption>
+  <figcaption>그림 6-3. trgm 인덱스는 "검색" 에서 조각을 뽑지 못해 120행을 모두 후보로 넘기고, bigm 인덱스는 "검색" 조각으로 정확히 27행만 넘긴다.</figcaption>
 </figure>
 <p class="callout">
   행이 수백만 개라면 이 차이가 그대로 시간 차이가 된다. pg_trgm 인덱스로 2글자 한국어 검색어를 찾는 것은 사실상 전체 확인과 같다.
@@ -148,7 +148,7 @@
 </p>
 
 <h3>2-3. 4방식 비교 — 건수로 보기</h3>
-<p>같은 검색어를 4방식으로 찾은 articles 건수다 (05장 SQL 마지막 비교 쿼리, 제목·본문 기준. trgm 은 playground 와 같은 <code>word_similarity</code> 0.5).</p>
+<p>같은 검색어를 4방식으로 찾은 articles 건수다 (06장 SQL 마지막 비교 쿼리, 제목·본문 기준. trgm 은 playground 와 같은 <code>word_similarity</code> 0.5).</p>
 <figure class="fig">
   <svg viewBox="0 0 860 380" role="img" aria-labelledby="fig54-t">
     <title id="fig54-t">검색어별 4방식 건수</title>
@@ -205,7 +205,7 @@
     <text x="440" y="340" class="sm tm">포스트그래스(오타): 오타를 허용하는 pg_trgm 만 3건.</text>
     <text x="440" y="358" class="sm tm">나머지는 오타가 그대로 적힌 글 1건(또는 0건)뿐이다.</text>
   </svg>
-  <figcaption>그림 5-4. 실측 건수 (articles 120건). 막대 1칸 = 20px/건.</figcaption>
+  <figcaption>그림 6-4. 실측 건수 (articles 120건). 막대 1칸 = 20px/건.</figcaption>
 </figure>
 <table>
   <thead><tr><th>검색어</th><th>FTS simple</th><th>pg_trgm (word_similarity 0.5)</th><th>pg_bigm (LIKE)</th><th>PGroonga (&amp;@~)</th></tr></thead>
@@ -232,7 +232,7 @@
     <tr><td>조사 처리</td><td>X — 어절이 통째로 단어</td><td>유사도로 "비슷함" (넓게 찾음)</td><td>줄기만 넣으면 부분 일치로 해결</td><td>pg_bigm 과 같다</td></tr>
     <tr><td>2글자 검색어 + 인덱스</td><td>단어 단위라 문제없음</td><td>X — 조각이 안 나와 후보를 못 거름</td><td>O — 27행만 후보</td><td>O</td></tr>
     <tr><td>오타 허용</td><td>X</td><td>O</td><td>X (bigm_similarity 로 유사도 계산은 가능)</td><td>X</td></tr>
-    <tr><td>순위(점수)</td><td>ts_rank (04장)</td><td>similarity</td><td>bigm_similarity — 짧은 문자열(제목)에서만 의미</td><td>pgroonga_score — 인덱스로 처리할 때만</td></tr>
+    <tr><td>순위(점수)</td><td>ts_rank (05장)</td><td>similarity</td><td>bigm_similarity — 짧은 문자열(제목)에서만 의미</td><td>pgroonga_score — 인덱스로 처리할 때만</td></tr>
     <tr><td>검색 문법</td><td>tsquery (&amp; | ! &lt;-&gt;)</td><td>% · &lt;% 연산자</td><td>평범한 LIKE</td><td>&amp;@~ 쿼리 문법 ("구절", OR, -제외)</td></tr>
     <tr><td>설치</td><td>내장</td><td>contrib (CREATE EXTENSION)</td><td>소스 빌드 (이 가이드의 Dockerfile)</td><td>Groonga apt 저장소 패키지</td></tr>
   </tbody>
@@ -241,7 +241,7 @@
 <h3>2-5. pg_bigm — LIKE 그대로, 유사도는 덤</h3>
 <p>
   <code>gin_bigm_ops</code> 인덱스를 만들면 <code>LIKE '%…%'</code> 가 그 인덱스를 쓴다. <code>title LIKE … OR body LIKE …</code> 처럼 두 컬럼을 OR 로 찾으려면 <strong>두 컬럼 모두</strong>에 인덱스가 있어야 하고,
-  그러면 플래너가 두 인덱스 결과를 <code>BitmapOr</code> 로 합친다 (05장 SQL 은 <code>articles_body_bigm_idx</code>·<code>articles_title_bigm_idx</code> 를 만든다).
+  그러면 플래너가 두 인덱스 결과를 <code>BitmapOr</code> 로 합친다 (06장 SQL 은 <code>articles_body_bigm_idx</code>·<code>articles_title_bigm_idx</code> 를 만든다).
 </p>
 <p><code>bigm_similarity(a, b)</code> 는 두 문자열의 2글자 조각이 겹치는 비율(0~1)이다. 문자열 <em>전체</em>를 비교하므로 짧은 제목에서는 쓸 만하지만, 긴 본문과 비교하면 0.03 안팎으로 아주 작아진다.</p>
 <table>
@@ -298,7 +298,7 @@
     <text x="20" y="236" class="sm">아니라 Groonga 파일에 있기 때문이다.</text>
     <text x="20" y="300" class="sm tm">120건뿐인데도 PGroonga 인덱스는 플래너 추정 비용이 매우 낮아 enable_seqscan = off 없이 Index Scan 이 선택된다 (pg_trgm·pg_bigm 과 다른 점).</text>
   </svg>
-  <figcaption>그림 5-5. PGroonga 는 PostgreSQL 인덱스 자리에 Groonga 엔진을 연결한다. 점수는 Groonga 인덱스가 계산하므로 인덱스로 처리될 때만 나온다.</figcaption>
+  <figcaption>그림 6-5. PGroonga 는 PostgreSQL 인덱스 자리에 Groonga 엔진을 연결한다. 점수는 Groonga 인덱스가 계산하므로 인덱스로 처리될 때만 나온다.</figcaption>
 </figure>
 <div class="callout">
   <p><strong>pgroonga_score 가 0 으로 나오는 경우</strong> — ① 인덱스가 없을 때, ② 인덱스는 있지만 Seq Scan 으로 처리됐을 때, ③ WHERE 식이 인덱스 식과 다를 때(예: 인덱스는 <code>ARRAY[title, body]</code> 인데 <code>title &amp;@~ '검색'</code> 만 단독으로 쓴 경우).
@@ -350,7 +350,7 @@
     <text x="20" y="222" class="sm">PostgreSQL 에서는 <tspan class="mono b">textsearch_ko</tspan>(FTS 파서 확장) 또는 PGroonga 의 <tspan class="mono b">TokenMecab</tspan> 토크나이저로 쓸 수 있다.</text>
     <text x="20" y="248" class="sm tm">NNG = 일반 명사, JX = 보조사, JKO = 목적격 조사, JKS = 주격 조사 (mecab-ko-dic 품사 표기, 개념 설명용 예시)</text>
   </svg>
-  <figcaption>그림 5-6. 형태소 분석은 사전을 보고 어절을 "단어 + 조사" 로 나눈다. n-gram 과 달리 조사가 붙은 검색어도 정확히 처리한다.</figcaption>
+  <figcaption>그림 6-6. 형태소 분석은 사전을 보고 어절을 "단어 + 조사" 로 나눈다. n-gram 과 달리 조사가 붙은 검색어도 정확히 처리한다.</figcaption>
 </figure>
 <table>
   <thead><tr><th></th><th>n-gram (pg_bigm · PGroonga 기본)</th><th>형태소 분석 (textsearch_ko · TokenMecab)</th></tr></thead>
@@ -375,10 +375,10 @@
 <pre><code>docker compose up -d --build db
 docker compose ps                     # healthy 확인</code></pre>
 <p>
-  새 볼륨이면 <code>db/init/001_extensions.sql</code> 이 세 확장을 만들고, 기존 볼륨이면 05장 SQL 첫 부분의 <code>CREATE EXTENSION IF NOT EXISTS</code> 가 만든다.
-  파일 전체: <code>db/chapters/05_korean.sql</code>. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
+  새 볼륨이면 <code>db/init/001_extensions.sql</code> 이 세 확장을 만들고, 기존 볼륨이면 06장 SQL 첫 부분의 <code>CREATE EXTENSION IF NOT EXISTS</code> 가 만든다.
+  파일 전체: <code>db/chapters/06_korean.sql</code>. 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
 </p>
-<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql</code></pre>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql</code></pre>
 <p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
 <p>핵심 부분:</p>
 <pre><code>-- 2글자: trgm 인덱스를 타더라도 모든 행이 후보가 되고 Recheck 에서 대부분 버려진다
@@ -437,7 +437,7 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89&amp;mode=bigm&amp;target=articles">pg_bigm · 글 · "검색"</a> — 비교표에서 FTS 11건 vs pg_bigm·PGroonga 20건(최대치, 실제 28건). 결과에 "검색은·검색을·검색엔진" 글이 섞여 나온다.</li>
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%EC%9D%80&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색은"</a> — 조사까지 넣으면 pg_bigm·PGroonga 도 2건. pg_trgm 만 20건(유사도)인 것도 확인한다.</li>
   <li><a href="http://localhost:3000/playground?q=%EA%B2%80%EC%83%89%20OR%20%EB%85%B8%ED%8A%B8%EB%B6%81&amp;mode=pgroonga&amp;target=articles">PGroonga · 글 · "검색 OR 노트북"</a> — 쿼리 문법 OR. score(pgroonga_score) 순 정렬과 <code>Index Scan using articles_pgroonga_idx</code> 를 확인한다.</li>
-  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — products 에는 PGroonga 인덱스가 없다: Seq Scan, 1초 이상, score 는 모두 0 (그림 5-5 의 빨간 경로).</li>
+  <li><a href="http://localhost:3000/playground?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0&amp;mode=pgroonga&amp;target=products">PGroonga · 상품 · "무선 이어폰"</a> — products 에는 PGroonga 인덱스가 없다: Seq Scan, 1초 이상, score 는 모두 0 (그림 6-5 의 빨간 경로).</li>
 </ul>
 
 <h2><span class="step-no">⑤</span>정리</h2>
@@ -453,14 +453,14 @@ FROM unnest(ARRAY['검색', '검색은', '검색엔진', '노트북', '랩탑', 
 </table>
 <ul>
   <li>pg_bigm 은 기존 LIKE 쿼리를 그대로 두고 인덱스만 추가하고 싶을 때, PGroonga 는 쿼리 문법·점수까지 포함한 검색 엔진이 필요할 때 고른다.</li>
-  <li>설치 위치는 00장의 <a href="00-setup.html#ext-map">검색 확장 지도</a> 참고.</li>
-  <li>다음 단계(06장, P3 예정): 자동완성·오타 교정·패싯·페이지네이션 같은 실무 기능.</li>
+  <li>설치 위치는 01장의 <a href="01-extensions.html#ext-map">검색 확장 지도</a> 참고.</li>
+  <li>다음 단계(07장, P3 예정): 자동완성·오타 교정·패싯·페이지네이션 같은 실무 기능.</li>
 </ul>
 
 <nav class="nav nav-bottom">
   <a href="00-setup.html">목차 (00장)</a>
-  <a href="04-ranking.html">← 이전: 04. 순위와 하이라이트</a>
-  <span class="disabled">다음: 06. 실무 기능 (P3, 06장 예정)</span>
+  <a href="05-ranking.html">← 이전: 05. 순위와 하이라이트</a>
+  <span class="disabled">다음: 07. 실무 기능 (P3, 07장 예정)</span>
 </nav>
 </main>
 </body>

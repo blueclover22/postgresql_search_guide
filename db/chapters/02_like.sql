@@ -1,6 +1,6 @@
 -- =====================================================================
--- 01장. LIKE / ILIKE 검색과 B-tree 인덱스
--- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
+-- 02장. LIKE / ILIKE 검색과 B-tree 인덱스
+-- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/02_like.sql
 -- 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
 -- =====================================================================
 
@@ -18,7 +18,7 @@ SELECT count(*) AS ilike_count FROM articles WHERE body ILIKE '%postgresql%';
 
 \echo '== 3. 인덱스 없이 실행 계획 확인 (products 10,000건) =='
 -- 이전 실행에서 만든 인덱스를 지우고 "인덱스 없음" 상태에서 시작한다.
--- 02장의 trigram 인덱스도 LIKE 에 쓰일 수 있어 비교가 흐려지므로 함께 지운다 (02장을 실행하면 다시 생긴다)
+-- 03장의 trigram 인덱스도 LIKE 에 쓰일 수 있어 비교가 흐려지므로 함께 지운다 (03장을 실행하면 다시 생긴다)
 DROP INDEX IF EXISTS products_name_pattern_idx;
 DROP INDEX IF EXISTS products_name_trgm_idx;
 
@@ -42,6 +42,6 @@ SELECT id, name FROM products WHERE name LIKE '무선 이어폰%';
 EXPLAIN ANALYZE
 SELECT id, name FROM products WHERE name LIKE '%이어폰%';
 
--- ILIKE 도 마찬가지로 이 인덱스를 쓰지 못한다 → Seq Scan (해결책은 02장 pg_trgm)
+-- ILIKE 도 마찬가지로 이 인덱스를 쓰지 못한다 → Seq Scan (해결책은 03장 pg_trgm)
 EXPLAIN ANALYZE
 SELECT id, name FROM products WHERE name ILIKE '%k-1%';

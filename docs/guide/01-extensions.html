@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01. 검색 확장 — 지도와 설정</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="00-setup.html">← 이전: 00. 환경 세팅</a>
+  <a href="02-like.html">다음: 02. LIKE 검색 →</a>
+</nav>
+
+<h1>01. 검색 확장 — 지도와 설정</h1>
+<p class="lead">
+  앞으로 배울 검색 기능들이 PostgreSQL 안에서 어디에 있는지 지도로 먼저 훑어본다.
+  이어서 검색 결과를 바꾸는 설정과, 지금 DB 에 설치된 확장을 확인하는 방법을 본다.
+</p>
+
+<h2 id="ext-map"><span class="step-no">①</span>검색 확장 지도 — 검색 기능은 어디에 있나</h2>
+<p>
+  PostgreSQL 의 검색 기능은 한곳에 모여 있지 않다. <strong>처음부터 들어 있는 기능</strong>, <strong>이미지에 함께 들어 있어 켜기만 하면 되는 확장(contrib)</strong>,
+  <strong>따로 설치해야 하는 외부 확장</strong>으로 나뉜다. 오른쪽으로 갈수록 준비가 번거롭지만, 한국어처럼 기본 기능으로 부족한 부분을 채워 준다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 880 486" role="img" aria-labelledby="fig-ext-t">
+    <title id="fig-ext-t">검색 확장 지도</title>
+    <!-- 축 -->
+    <path class="ln" d="M30,26 L850,26" marker-end="url(#ar)"/>
+    <text x="30" y="18" class="sm tm">바로 사용</text>
+    <text x="850" y="18" class="sm tm" text-anchor="end">설치 준비가 더 필요</text>
+
+    <!-- 내장 -->
+    <rect class="box-ok" x="20" y="42" width="230" height="290" rx="12"/>
+    <text x="135" y="70" text-anchor="middle" class="lg">PostgreSQL 내장</text>
+    <text x="135" y="90" text-anchor="middle" class="sm tm">설치할 것 없음 (확장 아님)</text>
+    <rect class="box" x="38" y="106" width="194" height="96" rx="8"/>
+    <text x="135" y="130" text-anchor="middle" class="b">LIKE / ILIKE</text>
+    <text x="135" y="150" text-anchor="middle" class="sm">+ B-tree 인덱스</text>
+    <text x="135" y="176" text-anchor="middle" class="sm ta b">02장</text>
+    <rect class="box" x="38" y="214" width="194" height="104" rx="8"/>
+    <text x="135" y="238" text-anchor="middle" class="b">전문 검색 (FTS)</text>
+    <text x="135" y="258" text-anchor="middle" class="sm mono">tsvector · tsquery · @@</text>
+    <text x="135" y="276" text-anchor="middle" class="sm mono">ts_rank · ts_headline</text>
+    <text x="135" y="302" text-anchor="middle" class="sm ta b">04 · 05장</text>
+
+    <!-- contrib -->
+    <rect class="box-a" x="270" y="42" width="270" height="290" rx="12"/>
+    <text x="405" y="70" text-anchor="middle" class="lg">contrib 확장</text>
+    <text x="405" y="90" text-anchor="middle" class="sm tm">이미지에 포함 · CREATE EXTENSION 만</text>
+    <rect class="box" x="288" y="106" width="234" height="70" rx="8"/>
+    <text x="300" y="130" class="b">pg_trgm</text>
+    <rect class="box-ok" x="400" y="115" width="110" height="22" rx="11"/>
+    <text x="455" y="131" text-anchor="middle" class="sm b">P0 에서 설치됨</text>
+    <text x="300" y="156" class="sm">3글자 조각 유사도·오타 허용</text>
+    <text x="510" y="156" text-anchor="end" class="sm ta b">03장</text>
+    <rect class="box" x="288" y="186" width="234" height="62" rx="8"/>
+    <text x="300" y="210" class="b">fuzzystrmatch</text>
+    <text x="300" y="234" class="sm">편집 거리·발음 비교</text>
+    <text x="510" y="234" text-anchor="end" class="sm ta b">07장 예정</text>
+    <rect class="box" x="288" y="258" width="234" height="62" rx="8"/>
+    <text x="300" y="282" class="b">btree_gin</text>
+    <text x="300" y="306" class="sm">일반 컬럼도 GIN 에 함께</text>
+    <text x="510" y="306" text-anchor="end" class="sm ta b">08장 예정</text>
+
+    <!-- 외부 -->
+    <rect class="box-warn" x="560" y="42" width="300" height="290" rx="12"/>
+    <text x="710" y="70" text-anchor="middle" class="lg">외부 확장</text>
+    <text x="710" y="90" text-anchor="middle" class="sm tm">커스텀 이미지에 직접 설치 — Dockerfile</text>
+    <rect class="box" x="578" y="106" width="264" height="70" rx="8"/>
+    <text x="590" y="130" class="b">pg_bigm</text>
+    <rect class="box-ok" x="680" y="115" width="110" height="22" rx="11"/>
+    <text x="735" y="131" text-anchor="middle" class="sm b">P2 에서 설치됨</text>
+    <text x="590" y="156" class="sm">2글자 조각 — 짧은 한글 검색어에 강함</text>
+    <a href="06-korean.html"><text x="830" y="130" text-anchor="end" class="sm ta b">06장</text></a>
+    <rect class="box" x="578" y="186" width="264" height="62" rx="8"/>
+    <text x="590" y="210" class="b">PGroonga</text>
+    <rect class="box-ok" x="680" y="195" width="110" height="22" rx="11"/>
+    <text x="735" y="211" text-anchor="middle" class="sm b">P2 에서 설치됨</text>
+    <text x="590" y="234" class="sm">다국어 전문 검색 엔진(Groonga) 연동</text>
+    <a href="06-korean.html"><text x="830" y="210" text-anchor="end" class="sm ta b">06장</text></a>
+    <rect class="box dash" x="578" y="258" width="264" height="62" rx="8"/>
+    <text x="590" y="282" class="b tm">textsearch_ko</text>
+    <text x="590" y="306" class="sm tm">한국어 형태소 사전 — 06장에서 소개만</text>
+    <text x="830" y="282" text-anchor="end" class="sm tm">설치 안 함</text>
+
+    <!-- 범위 밖 -->
+    <rect class="box-bad dash" x="560" y="342" width="300" height="38" rx="10"/>
+    <text x="710" y="366" text-anchor="middle" class="sm">범위 밖: <tspan class="b">pgvector</tspan> (의미 기반 벡터 검색)</text>
+
+    <!-- 장별 띠 -->
+    <text x="20" y="388" class="sm tm">장별로 쓰는 도구</text>
+    <g class="sm">
+      <rect class="box-ok" x="20" y="400" width="108" height="64" rx="8"/>
+      <text x="74" y="424" text-anchor="middle" class="b">02</text>
+      <text x="74" y="446" text-anchor="middle" class="sm">LIKE·B-tree</text>
+      <rect class="box-a" x="136" y="400" width="108" height="64" rx="8"/>
+      <text x="190" y="424" text-anchor="middle" class="b">03</text>
+      <text x="190" y="446" text-anchor="middle" class="sm">pg_trgm</text>
+      <rect class="box-ok" x="252" y="400" width="108" height="64" rx="8"/>
+      <text x="306" y="424" text-anchor="middle" class="b">04</text>
+      <text x="306" y="446" text-anchor="middle" class="sm">FTS</text>
+      <rect class="box-ok" x="368" y="400" width="108" height="64" rx="8"/>
+      <text x="422" y="424" text-anchor="middle" class="b">05</text>
+      <text x="422" y="446" text-anchor="middle" class="sm">순위·하이라이트</text>
+      <a href="06-korean.html">
+        <rect class="box-warn" x="484" y="400" width="108" height="64" rx="8"/>
+        <text x="538" y="424" text-anchor="middle" class="b ta">06</text>
+        <text x="538" y="444" text-anchor="middle" class="sm">pg_bigm</text>
+        <text x="538" y="460" text-anchor="middle" class="sm">PGroonga</text>
+      </a>
+      <rect class="box-a" x="600" y="400" width="108" height="64" rx="8"/>
+      <text x="654" y="424" text-anchor="middle" class="b">07</text>
+      <text x="654" y="446" text-anchor="middle" class="sm">fuzzystrmatch</text>
+      <rect class="box-a" x="716" y="400" width="144" height="64" rx="8"/>
+      <text x="788" y="424" text-anchor="middle" class="b">08</text>
+      <text x="788" y="446" text-anchor="middle" class="sm">btree_gin·GIN 설정</text>
+    </g>
+  </svg>
+  <figcaption>그림 1-1. 검색 확장 지도. 초록 = 내장, 파랑 = contrib, 주황 = 외부 설치. 06장(P2)의 pg_bigm·PGroonga 는 이미지에 설치되어 있다. 07·08장은 이후 단계에서 작성하며 그 장의 확장은 해당 장을 시작할 때 확정한다.</figcaption>
+</figure>
+
+<table>
+  <thead><tr><th>구분</th><th>이름</th><th>설치 방법</th><th>이 가이드에서</th></tr></thead>
+  <tbody>
+    <tr><td>내장</td><td>FTS (<code>tsvector</code>, <code>tsquery</code>)</td><td>필요 없음 — 확장이 아니라 PostgreSQL 기본 기능</td><td>04 · 05장</td></tr>
+    <tr><td>contrib</td><td><code>pg_trgm</code></td><td><code>CREATE EXTENSION pg_trgm;</code> — <code>db/init/001_extensions.sql</code> 이 이미 실행</td><td>03장 (P0 설치, P1 사용)</td></tr>
+    <tr><td>외부</td><td><code>pg_bigm</code>, PGroonga</td><td>공식 이미지에 없음 → <code>docker/postgres/Dockerfile</code> 에서 설치 (pg_bigm 소스 빌드, PGroonga Groonga apt 저장소). P2 에서 설치됨</td><td><a href="06-korean.html">06장</a> (P2)</td></tr>
+    <tr><td>contrib</td><td><code>fuzzystrmatch</code>, <code>btree_gin</code></td><td><code>CREATE EXTENSION</code> 만 하면 됨</td><td>07 · 08장 (P3 · P4)</td></tr>
+    <tr><td>외부</td><td><code>textsearch_ko</code></td><td>형태소 분석기 빌드가 필요 (apt 패키지 없음)</td><td>06장에서 소개만</td></tr>
+    <tr><td>범위 밖</td><td><code>pgvector</code></td><td>—</td><td>다루지 않음</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="step-no">②</span>검색 결과를 바꾸는 설정들</h2>
+<p>확장 말고도 검색 동작을 바꾸는 "손잡이"가 몇 개 있다. 지금은 이름만 알아 두고, 해당 장에서 직접 바꿔 본다.</p>
+<table>
+  <thead><tr><th>설정</th><th>기본값</th><th>하는 일</th><th>장</th></tr></thead>
+  <tbody>
+    <tr><td><code>default_text_search_config</code></td><td><code>pg_catalog.english</code></td><td>FTS 함수에 설정 이름을 생략했을 때 쓸 언어 설정. 이 가이드는 항상 <code>'simple'</code> 을 명시한다</td><td>04장</td></tr>
+    <tr><td><code>pg_trgm.similarity_threshold</code></td><td><code>0.3</code></td><td><code>%</code> 연산자가 "비슷하다"고 판단하는 문턱값</td><td>03장</td></tr>
+    <tr><td><code>pg_trgm.word_similarity_threshold</code></td><td><code>0.6</code></td><td><code>&lt;%</code> 연산자(본문 속 단어 유사도)의 문턱값. playground 는 0.5 로 낮춰 쓴다</td><td>03장</td></tr>
+    <tr><td>GIN <code>fastupdate</code> / <code>gin_pending_list_limit</code></td><td><code>on</code> / <code>4MB</code></td><td>GIN 인덱스에 새 행을 바로 넣지 않고 대기 목록에 모았다가 한꺼번에 반영 — 쓰기 속도와 검색 속도의 맞교환</td><td>08장</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="step-no">③</span>실행할 SQL — 설치된 확장 확인하기</h2>
+<p>파일 전체: <code>db/chapters/01_extensions.sql</code>. 조회만 하는 읽기 전용 SQL 이라 여러 번 실행해도 된다. 저장소 루트에서 실행한다.</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/01_extensions.sql</code></pre>
+<p class="callout warn">Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
+<p>psql 에 접속해 지금 켜진 확장은 <code>\dx</code>, 설치할 수 있는(이미지에 들어 있는) 확장은 <code>pg_available_extensions</code> 로 본다.</p>
+<pre><code>\dx
+
+SELECT name, default_version, installed_version
+FROM pg_available_extensions
+WHERE name IN ('pg_trgm', 'fuzzystrmatch', 'btree_gin', 'pg_bigm', 'pgroonga', 'vector')
+ORDER BY name;</code></pre>
+<pre class="out"><code>     name      | default_version | installed_version
+---------------+-----------------+-------------------
+ btree_gin     | 1.3             |
+ fuzzystrmatch | 1.2             |
+ pg_bigm       | 1.2             | 1.2
+ pg_trgm       | 1.6             | 1.6
+ pgroonga      | 4.0.6           | 4.0.6
+(5 rows)</code></pre>
+<p><code>installed_version</code> 이 비어 있으면 "설치할 수는 있지만 아직 켜지 않음"이다. <code>vector</code> 는 목록에 아예 없다 — 이미지에 들어 있지 않다는 뜻이다.
+  <code>pg_bigm</code>·<code>pgroonga</code> 는 P2 에서 이미지에 넣었다 — P1 까지 쓰던 볼륨이라면 <code>docker compose up -d --build db</code> 로 이미지를 다시 빌드한 뒤 06장 SQL 을 실행한다(<a href="06-korean.html">06장</a> 참고).</p>
+
+<h2><span class="step-no">④</span>정리</h2>
+<ul>
+  <li>검색 기능은 내장(LIKE·FTS) / contrib(<code>pg_trgm</code> 등, <code>CREATE EXTENSION</code> 만) / 외부 확장(<code>pg_bigm</code>·PGroonga, 이미지에 설치)으로 나뉜다.</li>
+  <li>지금 켜진 확장은 <code>\dx</code>, 설치할 수 있는 확장은 <code>pg_available_extensions</code> 로 본다.</li>
+  <li>다음 장: 가장 단순한 검색인 <strong>LIKE / ILIKE</strong>.</li>
+</ul>
+
+<h3>장 목차</h3>
+<div class="cards">
+  <a href="00-setup.html"><b>00. 환경 세팅</b><small>Docker · psql · 웹 실행</small></a>
+  <a href="01-extensions.html"><b>01. 검색 확장</b><small>확장 지도 · 설정 · \dx</small></a>
+  <a href="02-like.html"><b>02. LIKE / ILIKE</b><small>앞부분 일치와 B-tree 인덱스</small></a>
+  <a href="03-trgm.html"><b>03. pg_trgm</b><small>3글자 조각 유사도·오타 허용</small></a>
+  <a href="04-fts.html"><b>04. 전문 검색(FTS)</b><small>tsvector · tsquery · @@</small></a>
+  <a href="05-ranking.html"><b>05. 순위와 하이라이트</b><small>ts_rank · ts_headline</small></a>
+  <a href="06-korean.html"><b>06. 한국어 검색</b><small>pg_bigm · PGroonga</small></a>
+  <span><b>07~08. 실무·성능</b><small>예정</small></span>
+</div>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="00-setup.html">← 이전: 00. 환경 세팅</a>
+  <a href="02-like.html">다음: 02. LIKE 검색 →</a>
+</nav>
+</main>
+</body>
+</html>

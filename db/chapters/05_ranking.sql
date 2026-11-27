@@ -1,7 +1,7 @@
 -- =====================================================================
--- 04장. 검색 결과 순위(ts_rank)와 하이라이트(ts_headline)
--- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/04_ranking.sql
--- 여러 번 실행해도 된다 — 시작할 때 03장과 같은 이름의 인덱스를 지우고 다시 만든다.
+-- 05장. 검색 결과 순위(ts_rank)와 하이라이트(ts_headline)
+-- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/05_ranking.sql
+-- 여러 번 실행해도 된다 — 시작할 때 04장과 같은 이름의 인덱스를 지우고 다시 만든다.
 -- =====================================================================
 
 \echo '== 1. ts_rank: 단어 빈도·가중치로 점수 계산 =='
@@ -58,7 +58,7 @@ FROM articles WHERE search_vector @@ to_tsquery('simple', '노트북 | 랩탑') 
 --       화면에서 <mark> 로 바꿔 그린다.
 
 \echo '== 4. 순위 쿼리의 실행 계획 (products 10,000건) =='
--- 03장과 같은 인덱스를 지우고 시작한다 (04장만 따로 실행해도 비교가 되도록)
+-- 04장과 같은 인덱스를 지우고 시작한다 (05장만 따로 실행해도 비교가 되도록)
 DROP INDEX IF EXISTS products_search_vector_idx;
 
 -- 인덱스 없음: 모든 행에 @@ 를 검사 → Seq Scan, 이후 점수 순 정렬

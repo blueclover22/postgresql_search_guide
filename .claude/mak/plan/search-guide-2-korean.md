@@ -201,4 +201,15 @@
 
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
-| 7 | 장 번호 재편 | 구 파일명(`01-like.html`, `/chapters/01_like.sql` 등) 참조 0건(grep), 새 가이드 7개 http 200·이전/다음 링크 연속, 02→06 SQL 순서 실행 성공(+01 확인 SQL), lint·build 통과, 홈 목록 00~06 | ⬜ todo |
+| 7 | 장 번호 재편 | 구 파일명(`01-like.html`, `/chapters/01_like.sql` 등) 참조 0건(grep), 새 가이드 7개 http 200·이전/다음 링크 연속, 02→06 SQL 순서 실행 성공(+01 확인 SQL), lint·build 통과, 홈 목록 00~06 | ✅ done |
+
+### 10.1 §10 보정 — 비교표는 요청 시에만 (2026-11-27, 사용자 선택 B)
+
+- 실행 영역 기본 화면: 폼·추천어·**선택한 방식의 상세 결과**·SQL·EXPLAIN 만. 6방식 실행 비교표는 **"전체 방식 비교" 버튼**(GET 파라미터 `compare=1`)을 눌렀을 때만 실행·표시한다. 기본 검색은 선택 방식 1개만 실행.
+- 가이드 패널: 사용법, 방식 특징표(정적, 6방식), 대상 소개표, 비교표 읽는 법(건수 ≠ 품질, 20건 상한), 결과·SQL·EXPLAIN 읽는 법.
+- §10 의 나머지(좌우 2단, sticky, 좁은 화면 쌓임, 시각 구분, 기능·쿼리 불변 — 단 `compare` 파라미터 추가는 예외)는 유지.
+
+### 10.2 products PGroonga 인덱스 (사용자 선택 a)
+
+- 06장 SQL 에 `products_pgroonga_idx` (`USING pgroonga ((ARRAY[name, description]))`) 추가 — 멱등. playground pgroonga/products 가 인덱스로 처리되어 score 가 의미 있는 값이 되고 수 ms 로 빨라진다. Groonga 파일 증가분을 실측해 06장 가이드 인덱스 크기 표에 반영.
+- verify: EXPLAIN 에 `products_pgroonga_idx`, `무선 이어폰` pgroonga/products score ≠ 0, 실행 시간 측정값 기록.

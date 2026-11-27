@@ -5,6 +5,8 @@
 > Date: 2026-11-27
 > Status: approved
 
+> 장 번호는 2026-11-27 재편(00 세팅 / 01 검색 확장 / 02~06 기존 01~05) 기준이다 — `search-guide-2-korean.md` §11. 하위 문서의 완료 기록은 당시 번호를 유지한다.
+
 > 이 문서는 Phase 전체의 결정·정책·의존 관계만 고정한다. Phase별 파일·검증 상세는 하위 문서(`search-guide-<n>-<slug>.md`)에 두며, 충돌 시 이 마스터 문서가 우선한다.
 
 ---
@@ -84,7 +86,7 @@ docs/guide/*.md ─→ Next.js /guide/[slug] 에서 렌더링
 | `fuzzystrmatch`, `btree_gin` (contrib) | P3·P4 (진입 시 확정) |
 | `pgvector` | 범위 밖 |
 
-- 00장 가이드에 위 내용을 "검색 확장 지도" 그림으로 포함한다.
+- 01장(검색 확장) 가이드에 위 내용을 "검색 확장 지도" 그림으로 포함한다 (2026-11-27 장 번호 재편으로 00장에서 분리 — `search-guide-2-korean.md` §11).
 
 ### 3.6 샘플 데이터 (P1 이후)
 
@@ -95,16 +97,16 @@ docs/guide/*.md ─→ Next.js /guide/[slug] 에서 렌더링
 ## 4. Phase 구성 및 의존 관계
 
 ```
-P0 뼈대 → P1 기본·FTS(00~04장 + /playground) → P2 한국어(05장) → P3 실무 기능(06장) → P4 성능(07장)
+P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) → P3 실무 기능(07장) → P4 성능(08장)
 ```
 
 | Phase | 하위 문서 | 범위 | 브레인스토밍 대응 |
 | :--- | :--- | :--- | :--- |
 | P0 | `search-guide-0-skeleton.md` | compose, Postgres, Next.js, DB 연결, 가이드 렌더링, 00장 | 공통 |
-| P1 | `search-guide-1-basic-fts.md` | 샘플 데이터, 01~04장, `/playground` | A, C |
-| P2 | `search-guide-2-korean.md` | 05장, 한국어 확장 이미지 | B |
-| P3 | `search-guide-3-features.md` (진입 시 작성) | 06장, `/features/*` | D |
-| P4 | `search-guide-4-perf.md` (진입 시 작성) | 07장, 대량 데이터, `/bench` | E |
+| P1 | `search-guide-1-basic-fts.md` | 샘플 데이터, 01장(검색 확장)·02~05장, `/playground` | A, C |
+| P2 | `search-guide-2-korean.md` | 06장, 한국어 확장 이미지 | B |
+| P3 | `search-guide-3-features.md` (진입 시 작성) | 07장, `/features/*` | D |
+| P4 | `search-guide-4-perf.md` (진입 시 작성) | 08장, 대량 데이터, `/bench` | E |
 
 - 각 Phase는 이전 Phase 완료 후 진입하며, 진입 시점에 하위 문서를 작성한다. 하위 문서 없이 구현하지 않는다.
 - 각 Phase 결과물을 사용자가 확인한 뒤 추가 작업 여부를 결정한다.

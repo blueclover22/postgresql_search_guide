@@ -28,20 +28,20 @@ const help = "text-xs text-zinc-600 dark:text-zinc-400";
 
 // 방식별 관련 가이드 장
 const MODE_GUIDES: Record<Mode, { file: string; label: string }> = {
-  ilike: { file: "01-like.html", label: "01장" },
-  trgm: { file: "02-trgm.html", label: "02장" },
-  fts: { file: "03-fts.html", label: "03장" },
-  fts_rank: { file: "04-ranking.html", label: "04장" },
-  bigm: { file: "05-korean.html", label: "05장" },
-  pgroonga: { file: "05-korean.html", label: "05장" },
+  ilike: { file: "02-like.html", label: "02장" },
+  trgm: { file: "03-trgm.html", label: "03장" },
+  fts: { file: "04-fts.html", label: "04장" },
+  fts_rank: { file: "05-ranking.html", label: "05장" },
+  bigm: { file: "06-korean.html", label: "06장" },
+  pgroonga: { file: "06-korean.html", label: "06장" },
 };
 
 // 추천 검색어. 건수는 샘플 데이터(db/init) 기준으로 확인한 값이다
 const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = [
   { q: "검색", mode: "fts", target: "articles", point: "단어가 정확히 같은 글만 찾는다 — 11건. 바로 아래 \"검색은\" 과 비교해 보자." },
-  { q: "검색은", mode: "fts", target: "articles", point: "조사가 붙으면 다른 단어 — 2건뿐. simple 설정은 조사를 떼지 않는다 (05장)." },
+  { q: "검색은", mode: "fts", target: "articles", point: "조사가 붙으면 다른 단어 — 2건뿐. simple 설정은 조사를 떼지 않는다 (06장)." },
   { q: "검색", mode: "bigm", target: "articles", point: "줄기만 넣는 부분 일치 — 검색은·검색을·검색엔진까지 28건 (FTS 11건, 화면에는 최대 20건). 한국어 조사 문제를 n-gram 으로 푸는 방법." },
-  { q: "검색은", mode: "pgroonga", target: "articles", point: "조사까지 넣으면 PGroonga·pg_bigm 도 2건 — \"검색은\" 이 그대로 있는 글만 찾는다 (n-gram 의 한계). 조사를 떼려면 형태소 분석이 필요하다 (05장)." },
+  { q: "검색은", mode: "pgroonga", target: "articles", point: "조사까지 넣으면 PGroonga·pg_bigm 도 2건 — \"검색은\" 이 그대로 있는 글만 찾는다 (n-gram 의 한계). 조사를 떼려면 형태소 분석이 필요하다 (06장)." },
   { q: "검색 OR 노트북", mode: "pgroonga", target: "articles", point: "&@~ 쿼리 문법의 OR — 34건 중 20건을 pgroonga_score 높은 순으로. EXPLAIN 은 Index Scan using articles_pgroonga_idx." },
   { q: "포스트그래스", mode: "trgm", target: "articles", point: "오타 허용 — \"포스트그레스\" 글까지 3건. 비교표에서 ILIKE 1건, FTS 0건과 비교." },
   { q: "노트북", mode: "fts", target: "articles", point: "노트북 4건 — 다음 \"랩탑\" 과 겹치는 글이 없다." },
@@ -53,7 +53,7 @@ const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = 
   { q: "무선 이어폰", mode: "pgroonga", target: "products", point: "상품에는 PGroonga 인덱스가 없어 Seq Scan — 17건을 찾지만 1~2초 걸리고 score 는 모두 0 이다." },
 ];
 
-// 방식 특징표 (01~05장 내용 요약)
+// 방식 특징표 (02~06장 내용 요약)
 const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank: string; index: string; fit: string }> = {
   ilike: {
     how: "'%검색어%' 패턴으로 글자 일부가 들어 있는지 본다. 대소문자 무시.",
@@ -74,7 +74,7 @@ const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank
   fts: {
     how: "문서를 단어(lexeme) 목록 tsvector 로, 검색어를 tsquery 로 만들어 @@ 로 비교한다.",
     typo: "X — 단어가 정확히 같아야 한다",
-    particle: "simple 설정은 조사를 떼지 않는다 — '검색' ≠ '검색은' (05장)",
+    particle: "simple 설정은 조사를 떼지 않는다 — '검색' ≠ '검색은' (06장)",
     rank: "없음 (id 순)",
     index: "GIN (search_vector)",
     fit: "긴 본문의 단어 검색, \"구절\"·-제외·or 문법",
@@ -92,7 +92,7 @@ const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank
     typo: "X — LIKE 라 글자가 그대로 있어야 한다 (bigm_similarity 로 유사도 계산은 가능)",
     particle: "줄기만 넣으면 부분 일치로 찾는다 ('검색' → 검색은·검색을 28건). 조사까지 넣으면 그 형태만 ('검색은' 2건)",
     rank: "LIKE 자체는 점수 없음. 여기서는 bigm_similarity(검색어, 제목) 순",
-    index: "GIN (gin_bigm_ops) — articles 의 title·body 에 05장 SQL 이 만든다. products 에는 없어 Seq Scan",
+    index: "GIN (gin_bigm_ops) — articles 의 title·body 에 06장 SQL 이 만든다. products 에는 없어 Seq Scan",
     fit: "2글자 한국어 단어가 많은 부분 일치 검색 — pg_trgm 인덱스가 거르지 못하는 '%검색%'",
   },
   pgroonga: {
@@ -100,7 +100,7 @@ const FEATURES: Record<Mode, { how: string; typo: string; particle: string; rank
     typo: "X — 조각이 그대로 이어져 있어야 한다",
     particle: "pg_bigm 과 같다 — 줄기 부분 일치로 해결, 조사까지 넣으면 그 형태만 ('검색은' 2건)",
     rank: "pgroonga_score 순 — PGroonga 인덱스로 처리될 때만 값이 있고, 그 외(Seq Scan)는 모두 0",
-    index: "pgroonga — articles 의 ARRAY[title, body] 식 인덱스를 05장 SQL 이 만든다. products 에는 없어 Seq Scan(느림)·score 0",
+    index: "pgroonga — articles 의 ARRAY[title, body] 식 인덱스를 06장 SQL 이 만든다. products 에는 없어 Seq Scan(느림)·score 0",
     fit: "한국어·다국어 전문 검색, OR·-제외 문법과 점수가 함께 필요한 검색",
   },
 };
@@ -117,7 +117,7 @@ const TARGET_INFO: Record<Target, { columnA: string; columnB: string; traits: st
     columnA: "name (상품명)",
     columnB: "description (설명)",
     traits: "generate_series 로 만든 가상 상품. '무선 이어폰 K-102' 처럼 형용사 + 상품 + 코드 조합이고 설명은 정해진 문장의 조합이다.",
-    point: "행이 많아 인덱스 효과가 보인다. 01~04장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다. 한국어 확장(pg_bigm·PGroonga) 인덱스는 만들지 않으므로 그 두 방식은 Seq Scan 이다.",
+    point: "행이 많아 인덱스 효과가 보인다. 02~05장 SQL 로 인덱스를 만들고 지우며 실행 계획·시간을 비교한다. 한국어 확장(pg_bigm·PGroonga) 인덱스는 만들지 않으므로 그 두 방식은 Seq Scan 이다.",
   },
 };
 
@@ -136,7 +136,7 @@ function needsRebuild(mode: Mode, message: string): boolean {
   return (mode === "bigm" || mode === "pgroonga") && message.includes("does not exist");
 }
 
-const REBUILD_HINT = "이미지 재빌드 필요: docker compose up -d --build db 후 05장 SQL 실행";
+const REBUILD_HINT = "이미지 재빌드 필요: docker compose up -d --build db 후 06장 SQL 실행";
 
 const SCAN_PATTERN = /\b(Seq Scan|Index Only Scan|Index Scan|Bitmap Index Scan) (?:using (\S+) )?on (\S+)/g;
 
@@ -180,7 +180,7 @@ function ErrorBox({ message, rebuild = false }: { message: string; rebuild?: boo
         Postgres 를 실행한 뒤 새로고침하세요. <code className="font-mono">web/.env.local</code> 의{" "}
         <code className="font-mono">DATABASE_URL</code> 도 확인하세요.
       </p>
-      {rebuild && <p className="mt-2 text-sm font-medium">{REBUILD_HINT} (05장 가이드 참고)</p>}
+      {rebuild && <p className="mt-2 text-sm font-medium">{REBUILD_HINT} (06장 가이드 참고)</p>}
       <p className="mt-2 font-mono text-xs">{message}</p>
     </div>
   );
@@ -278,7 +278,7 @@ function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: st
       {mode === "pgroonga" && result.rows.length > 0 && result.rows.every((row) => row.score === 0) && (
         <p className="rounded border border-amber-500 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           score 가 모두 0 이다 — 이번 검색은 PGroonga 인덱스를 쓰지 않고 Seq Scan 으로 찾았다 (아래 EXPLAIN 확인). 상품(products)에는
-          PGroonga 인덱스가 없어서 항상 이렇게 되고, 글(articles)이라면 05장 SQL 로 articles_pgroonga_idx 를 만들면 점수가 나온다.
+          PGroonga 인덱스가 없어서 항상 이렇게 되고, 글(articles)이라면 06장 SQL 로 articles_pgroonga_idx 를 만들면 점수가 나온다.
         </p>
       )}
 
@@ -383,10 +383,10 @@ function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: st
   );
 }
 
-const INDEX_COMMANDS = `docker compose exec db psql -U search -d search_guide -f /chapters/01_like.sql
-docker compose exec db psql -U search -d search_guide -f /chapters/02_trgm.sql
-docker compose exec db psql -U search -d search_guide -f /chapters/03_fts.sql
-docker compose exec db psql -U search -d search_guide -f /chapters/05_korean.sql`;
+const INDEX_COMMANDS = `docker compose exec db psql -U search -d search_guide -f /chapters/02_like.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/03_trgm.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/04_fts.sql
+docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql`;
 
 function Usage() {
   return (
@@ -411,16 +411,16 @@ function Usage() {
         <summary className="cursor-pointer font-medium">인덱스 만들기 / 다시 만들기</summary>
         <div className="mt-2 space-y-2">
           <p>
-            처음에는 기본키 인덱스만 있다. 각 장 SQL 은 products 에 그 장의 인덱스를 지우고 다시 만든다. 저장소 루트에서 01 →
-            02 → 03 순서로 실행하면 세 인덱스(text_pattern_ops B-tree, trgm GIN, search_vector GIN)가 모두 생긴다 (04장은
-            03장과 같은 인덱스를 다시 만든다). 05장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를 만든다 (products 에는
+            처음에는 기본키 인덱스만 있다. 각 장 SQL 은 products 에 그 장의 인덱스를 지우고 다시 만든다. 저장소 루트에서 02 →
+            03 → 04 순서로 실행하면 세 인덱스(text_pattern_ops B-tree, trgm GIN, search_vector GIN)가 모두 생긴다 (05장은
+            04장과 같은 인덱스를 다시 만든다). 06장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를 만든다 (products 에는
             만들지 않는다).
           </p>
           <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
             {INDEX_COMMANDS}
           </pre>
           <p>
-            01장은 비교를 위해 trgm 인덱스도 지우므로, 01장만 다시 실행하면 02장 인덱스가 사라진다. Windows Git Bash 에서는
+            02장은 비교를 위해 trgm 인덱스도 지우므로, 02장만 다시 실행하면 03장 인덱스가 사라진다. Windows Git Bash 에서는
             명령 앞에 <code className="font-mono">MSYS_NO_PATHCONV=1</code> 을 붙인다 (/chapters 경로 변환 방지). 실행한 뒤 이
             화면을 새로고침하면 대상 소개표의 인덱스 칸이 바뀐다.
           </p>

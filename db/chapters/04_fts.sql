@@ -1,6 +1,6 @@
 -- =====================================================================
--- 03장. 전문 검색(FTS) — tsvector / tsquery / @@
--- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/03_fts.sql
+-- 04장. 전문 검색(FTS) — tsvector / tsquery / @@
+-- 실행: docker compose exec db psql -U search -d search_guide -f /chapters/04_fts.sql
 -- 여러 번 실행해도 된다 — 시작할 때 이 장의 인덱스를 지우고 다시 만든다.
 -- =====================================================================
 
@@ -32,7 +32,7 @@ WHERE search_vector @@ websearch_to_tsquery('simple', 'PostgreSQL 검색엔진')
 ORDER BY id;
 
 \echo '== 5. simple 설정의 한계: 조사가 붙으면 다른 단어 =='
--- "검색" 과 "검색은" 은 서로 다른 lexeme 이라 결과가 다르다 (→ 05장 한국어 확장에서 해결)
+-- "검색" 과 "검색은" 은 서로 다른 lexeme 이라 결과가 다르다 (→ 06장 한국어 확장에서 해결)
 SELECT '검색'   AS q, count(*) FROM articles WHERE search_vector @@ to_tsquery('simple', '검색')
 UNION ALL
 SELECT '검색은' AS q, count(*) FROM articles WHERE search_vector @@ to_tsquery('simple', '검색은')
