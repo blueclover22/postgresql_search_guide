@@ -46,3 +46,7 @@ RUN apt-get update \
  && rm -f /tmp/groonga-apt-source.deb \
  && apt-get purge -y --auto-remove curl \
  && rm -rf /var/lib/apt/lists/*
+
+# 07장 동의어 사전: CREATE TEXT SEARCH DICTIONARY ... (SYNONYMS = ko_synonym) 가 이 경로의 .syn 파일을 읽는다
+# (파일을 고친 뒤에는 이미지를 다시 빌드하고, 07장 SQL 로 search_vector_syn 을 다시 만들어야 한다)
+COPY tsearch_data/ko_synonym.syn /usr/share/postgresql/18/tsearch_data/

@@ -66,6 +66,7 @@
   - 자유 검색에서는 미션 카드가 없고 폼과 결과 블록만 전체 폭으로 보인다. 블록 해설은 1줄만 남기고, 더 알아보기는 접어 둔다. 추천 검색어와 전체 방식 비교는 유지한다.
   - 미션 탭은 `view` 가 없을 때의 기본값이다. 미션 카드의 `[미션 접기]` 는 없애고, 자유 검색 탭으로 대신한다. 자유 검색 탭에서 검색하면 폼에 hidden `view=free` 가 들어가 탭이 유지된다.
   - playground 와 /features/* 모두 같은 탭을 쓴다.
+- **미션 문구 규칙 (사용자 피드백)**: `볼 것` 은 건수 증감만 적지 않고 결과에서 직접 확인할 내용을 가리킨다. `왜` 는 그 방식의 장점과 대가를 함께 적는다. 건수가 줄어드는 것이 "나쁜 결과"로 읽히지 않게 한다.
 - **공통 컴포넌트** `web/app/_learn/`:
   - `ViewTabs`: 미션 / 자유 검색 탭을 그린다.
   - `MissionCard`: 미션 목록, 현재 번호, 현재 파라미터, 링크 생성 함수를 받는다.
@@ -111,8 +112,8 @@
 
 | 경로 | 실행 | 미션 예시 |
 | :--- | :--- | :--- |
-| `/features/autocomplete` | 클라이언트 입력(200ms debounce) → `GET /api/suggest?q=` → 후보 10개 + SQL + 실행 시간 | '무' 입력 → 후보가 등장 횟수순 / '이어' → 이어폰 |
-| `/features/typo` | 검색 0건이면 "혹시 ○○?" 후보(levenshtein ≤ 2, similarity·ndoc 순), 동의어 on/off 비교 | 노트븍 → 노트북 제안 / 랩탑: simple 4건 vs ko_search 4+8건 |
+| `/features/autocomplete` | 클라이언트 입력(200ms debounce) → `GET /api/suggest?q=` → 후보 10개 + SQL + 실행 시간 | '가' 입력 → 후보가 등장 횟수순(가는·가성비가·가온에서…) / '휴' → 휴대가·휴대용·휴대폰 |
+| `/features/typo` | 검색 0건이면 "혹시 ○○?" 후보(levenshtein ≤ 2, similarity·ndoc 순), 동의어 on/off 비교 | 노트븍 → 노트북 제안 / 랩탑: simple 336건 vs ko_search 669건(랩탑+노트북) |
 | `/features/facets` | 검색 + 카테고리·브랜드 건수, 필터 클릭(`category=`, `brand=`) | '무선' → 카테고리별 건수 → 전자기기 클릭 |
 | `/features/pagination` | 같은 검색·정렬을 OFFSET(`page=`)과 keyset(`after_price=&after_id=`)으로 실행 | 1페이지 vs 50페이지 시간·EXPLAIN 비교 |
 
@@ -160,8 +161,8 @@
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
 | 1 | 공통 틀 + playground 재구성 | lint·build 통과. ego-browser 1280px 에서 가이드 칸 없음, 페이지·블록 가로 넘침 0. 미션 1→6 `[실행하기]` 마다 기대 건수 일치(28/11/2/3/2/비교표)와 "✅ 실행했다" 표시. 자유 검색 후에도 미션 유지. `view=free` 탭에서 미션 카드 없음·검색 후 탭 유지. 라이트/다크 확인 | ✅ done |
-| 2 | 이미지 + 07장 SQL | `docker compose up -d --build db` → healthy, 데이터 유지. `-v ON_ERROR_STOP=1` 2회 연속 성공. `to_tsvector('ko_search','랩탑')` = `'노트북'`. EXPLAIN 에 `product_terms` prefix 인덱스·keyset `(price,id)` 인덱스 사용 | ⬜ todo |
-| 3 | 쿼리 모듈 + `/api/suggest` | curl `/api/suggest?q=무` → JSON 후보·SQL·시간. 07장 SQL 전 상태 안내 메시지 확인(별도 DB 객체 DROP 없이 코드 경로 검토로 대체 가능) | ⬜ todo |
+| 2 | 이미지 + 07장 SQL | `docker compose up -d --build db` → healthy, 데이터 유지. `-v ON_ERROR_STOP=1` 2회 연속 성공. `to_tsvector('ko_search','랩탑')` = `'노트북'`. EXPLAIN 에 `product_terms` prefix 인덱스·keyset `(price,id)` 인덱스 사용 | ✅ done |
+| 3 | 쿼리 모듈 + `/api/suggest` | curl `/api/suggest?q=무` → JSON 후보·SQL·시간. 07장 SQL 전 상태 안내 메시지 확인(별도 DB 객체 DROP 없이 코드 경로 검토로 대체 가능) | ✅ done |
 | 4 | /features 4화면 | lint·build 통과. 각 페이지 200. ego-browser 로 화면별 미션 실행 결과 확인: 자동완성 후보, 노트븍→노트북 제안, 랩탑 동의어 건수 차이, 패싯 필터, OFFSET 50페이지와 keyset 시간·EXPLAIN | ⬜ todo |
 | 5 | 07장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 06→07 링크, 홈 목록 07장, 홈·README /features 링크 | ⬜ todo |
 | 6 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0. 마스터 §5.0 P3 ✅ | ⬜ todo |
