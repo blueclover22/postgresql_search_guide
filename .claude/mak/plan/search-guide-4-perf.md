@@ -105,6 +105,34 @@
   - 운영 체크리스트
 - 표는 가로 스크롤이 생기지 않게 좁게 만든다. 07장 다음 링크를 08 로 바꾸고, 00·01장 목차 카드도 바꾼다. 홈·README 에 링크를 넣는다.
 
+- **정기 색인 절 (사용자 요청)**: "PostgreSQL 에는 정기 색인이 없다 — 대신 필요한 정기 작업" 절을 둔다.
+  - 실시간 색인(커밋 즉시 반영)과 검색엔진의 정기·증분 색인을 비교하는 그림을 넣는다.
+  - 정기 작업:
+    - GIN 대기 목록(fastupdate, gin_pending_list_limit, gin_clean_pending_list)
+    - MV REFRESH (07장 product_terms, CONCURRENTLY 는 유니크 인덱스 필요)
+    - ANALYZE / autovacuum
+    - REINDEX CONCURRENTLY
+    - 사전을 바꾼 뒤 다시 색인 (07장 search_vector_syn)
+    - 대량 적재 순서 (인덱스 DROP → 적재 → 생성, 8-1~8-3)
+  - 스케줄링: pg_cron, 외부 cron. 쓰기가 많아 색인 비용이 문제가 되면 별도 검색엔진으로 나눈다 (→ 09장).
+
+### 3.6 09장 검색엔진 비교 (사용자 요청 — 09장 신설)
+
+- `docs/guide/09-compare.html` 은 화면 없는 가이드다. PostgreSQL 검색(00~08장)과 Elasticsearch·OpenSearch·Solr·Meilisearch·Typesense(+ParadeDB)를 비교한다.
+- 비교 항목:
+  - 구조: DB 안 vs 별도 시스템 + 동기화
+  - 색인 반영
+  - 관련도: ts_rank vs BM25
+  - 한국어: pg_bigm·PGroonga vs Nori
+  - 기능: 오타·동의어·자동완성·패싯·벡터
+  - 확장·운영
+  - 일관성
+  - 라이선스
+- PostgreSQL 검색의 장점과 단점, 선택 체크리스트, PostgreSQL + 검색엔진을 함께 쓰는 방식을 다룬다.
+- 사실 근거는 조사 문서(외부 자료, 출처 URL 포함)다. 버전에 따라 달라지는 내용은 날짜를 표시한다.
+- 표는 작게 나눠 가로 스크롤이 생기지 않게 한다. 각 항목을 해당 장과 연결한다 (예: 오타 허용 → 03·07장).
+- 장 목록이 바뀐다: 마스터 §4·00·01장 목차 카드, 08→09 링크, 홈 목록(자동)·README.
+
 ---
 
 ## 4. 변경 범위
@@ -127,8 +155,9 @@
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
 | 1 | 08장 SQL + 100만 건 | `-v ON_ERROR_STOP=1` 2회 연속 성공(2회째는 데이터 재생성 없음), `count(*)` = 1,000,000, 8-2 Seq Scan / 8-4 인덱스 scan, 5개 인덱스 생성 시간·크기 기록, 02~07장 재실행 영향 없음 | ✅ done |
-| 2 | bench 쿼리 모듈 + /bench | `tsc`·`pnpm lint`·`pnpm build` 통과. 7방식 각각 인덱스 사용/끔 측정이 응답한다. 15초 초과 쿼리는 중단 표시가 나고 화면은 정상이다. 미션 5개 ✅, `view=free` 동작. ego-browser 로 가로 넘침 0·라이트/다크 확인 | ⬜ todo |
-| 3 | 08장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 07→08 링크, 00·01 목차 카드, 홈·README 링크 | ⬜ todo |
+| 2 | bench 쿼리 모듈 + /bench | `tsc`·`pnpm lint`·`pnpm build` 통과. 7방식 각각 인덱스 사용/끔 측정이 응답한다. 15초 초과 쿼리는 중단 표시가 나고 화면은 정상이다. 미션 5개 ✅, `view=free` 동작. ego-browser 로 가로 넘침 0·라이트/다크 확인 | ✅ done |
+| 3 | 08장 가이드 (정기 색인 절 포함) + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 07→08 링크, 00·01 목차 카드, 홈·README 링크 | ⬜ todo |
+| 3b | 09장 비교 가이드 + 링크 | 조사 문서의 사실·출처와 일치, ego-browser 로 http·file:// 라이트/다크, 표 가로 넘침 0, 08→09 링크, 00·01 목차 카드, README | ⬜ todo |
 | 4 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0, 마스터 §5.0 P4 ✅ | ⬜ todo |
 
 - 단계마다 검증한 뒤 커밋한다. push 는 별도 요청이 있을 때만 한다.
@@ -157,5 +186,8 @@
   - 08장 실행 후 DB 크기는 177 MB → 1,217 MB 이고, 다시 실행해도 그대로다.
 - **추정**: `enable_*scan = off` 는 인덱스를 완전히 금지하지 않는다(비용만 크게 올린다). 다른 길이 없으면 플래너가 인덱스를 쓸 수 있다. 하지만 이 쿼리들은 Seq Scan 이 가능하므로 Seq Scan 이 선택된다. Step 2 에서 EXPLAIN 으로 확인한다.
   - Step 1 확인: PGroonga 쿼리는 `READ ONLY` 트랜잭션 + 세 설정 off 에서 Parallel Seq Scan 으로 43.9초가 걸렸다. 나머지 방식은 Step 2 에서 확인한다.
+  - **확인 (Step 2)**: 7방식 모두 세 설정 off 에서 Seq Scan 이다 (`EXPLAIN` + /bench 측정). LIKE 앞부분·ILIKE·유사도·FTS+순위·PGroonga 는 Parallel Seq Scan, FTS·bigm 은 일치가 많은 검색어('무선')에서 병렬 없는 Seq Scan(LIMIT 20 이 일찍 끝남), 일치가 적은 대표 검색어에서는 Parallel Seq Scan 이다. 인덱스를 쓸 수 있어도 일치가 많으면 플래너가 Seq Scan 을 고르는 경우가 있다 (FTS·bigm '무선').
+  - **확인 (Step 2)**: FTS+순위 '무선'(50,257건)은 인덱스 사용(Bitmap Heap Scan, 한 프로세스, 약 34,500 페이지)이 180~210ms, 인덱스 끔(Parallel Seq Scan)이 약 130ms 로 끔 쪽이 1.4~1.7배 빠르다.
 - **미검증**: PGroonga 의 `&@~` 를 인덱스 없이 Seq Scan 할 때 `statement_timeout` 으로 깔끔하게 취소되는지. Step 2 에서 확인한다.
   - Step 1 확인 (psql): 5초·15초 모두 제때 "canceling statement due to statement timeout" 으로 취소되고 세션은 정상이다. 웹(pg Pool)에서의 동작은 Step 2 에서 확인한다.
+  - **확인 (Step 2)**: 웹(pg Pool)에서도 SQLSTATE 57014 로 취소되고(DB 로그 "canceling statement due to statement timeout"), 화면은 "시간 초과(15초)" 와 인덱스 사용 결과를 정상으로 보여 준다. 요청 전체는 약 17초다. 이어지는 요청도 정상이다(연결 반환 확인). 한 번은 요청 전체가 12.9초로 15초보다 짧았다 — **추정**: Docker VM 시계 보정(DB 로그 시각과 호스트 시각 간격이 일정하지 않음).
