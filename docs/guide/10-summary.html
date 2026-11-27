@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10. 검색 방식 총정리 — 원리 · 처리 과정 · 장단점 · 기능별 조합</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="09-compare.html">← 이전: 09. 검색엔진 비교</a>
+  <span class="disabled">다음 장 없음 (마지막 장)</span>
+</nav>
+
+<h1>10. 검색 방식 총정리 — 원리 · 처리 과정 · 장단점 · 기능별 조합</h1>
+<p class="lead">
+  02~08장에서 검색 방식을 하나씩 배웠다. 이 장은 그것을 한 장에 모은다 — 각 방식이 <strong>무엇으로 쪼개서 저장하고, 무엇을 비교하는지</strong>,
+  무엇을 잘하고 무엇을 대가로 치르는지, 그리고 이 프로젝트가 <strong>기능마다 어떤 방식을 골라 조합했는지</strong>를 본다.
+  실무에서는 방식 하나를 고르는 게 아니라, 기능마다 맞는 방식을 붙여 쓴다.
+  이 장은 화면 없이 읽는 장이다. 숫자는 모두 앞 장에서 잰 값이다.
+</p>
+
+<h2><span class="step-no">①</span>한눈에 보기 — 글자를 맞추나, 단어를 맞추나</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 330" role="img" aria-labelledby="fig101-t">
+    <title id="fig101-t">검색 방식 지도: 글자 맞추기 계열과 단어 맞추기 계열, 양쪽을 다 하는 PGroonga, 보조 도구</title>
+    <!-- 줄 1: 글자 맞추기 -->
+    <text class="b" x="20" y="28">글자 맞추기 — 글자·글자 조각이 같은가 (부분 일치)</text>
+    <rect class="box" x="20" y="40" width="190" height="84" rx="10"/>
+    <text class="lg" x="115" y="70" text-anchor="middle">LIKE / ILIKE</text>
+    <text class="sm mono" x="115" y="92" text-anchor="middle">B-tree text_pattern_ops</text>
+    <text class="sm ta" x="115" y="112" text-anchor="middle">02장 · 내장</text>
+    <path class="ln" d="M210,82 L234,82" marker-end="url(#ar)"/>
+    <rect class="box-a" x="240" y="40" width="190" height="84" rx="10"/>
+    <text class="lg" x="335" y="70" text-anchor="middle">pg_trgm</text>
+    <text class="sm mono" x="335" y="92" text-anchor="middle">GIN gin_trgm_ops · 3글자</text>
+    <text class="sm ta" x="335" y="112" text-anchor="middle">03장 · contrib</text>
+    <path class="ln" d="M430,82 L454,82" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="460" y="40" width="190" height="84" rx="10"/>
+    <text class="lg" x="555" y="70" text-anchor="middle">pg_bigm</text>
+    <text class="sm mono" x="555" y="92" text-anchor="middle">GIN gin_bigm_ops · 2글자</text>
+    <text class="sm ta" x="555" y="112" text-anchor="middle">06장 · 외부 확장</text>
+    <!-- 줄 2: 단어 맞추기 -->
+    <text class="b" x="20" y="158">단어 맞추기 — 단어(lexeme)가 같은가</text>
+    <rect class="box-ok" x="20" y="170" width="190" height="84" rx="10"/>
+    <text class="lg" x="115" y="200" text-anchor="middle">FTS</text>
+    <text class="sm mono" x="115" y="222" text-anchor="middle">GIN tsvector · @@</text>
+    <text class="sm ta" x="115" y="242" text-anchor="middle">04장 · 내장</text>
+    <path class="ln" d="M210,212 L234,212" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="240" y="170" width="190" height="84" rx="10"/>
+    <text class="lg" x="335" y="200" text-anchor="middle">FTS + 순위</text>
+    <text class="sm mono" x="335" y="222" text-anchor="middle">ts_rank · ts_headline</text>
+    <text class="sm ta" x="335" y="242" text-anchor="middle">05장 · 내장</text>
+    <path class="ln" d="M430,212 L454,212" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="460" y="170" width="190" height="84" rx="10"/>
+    <text class="lg" x="555" y="200" text-anchor="middle">동의어 사전</text>
+    <text class="sm mono" x="555" y="222" text-anchor="middle">synonym → ko_search</text>
+    <text class="sm ta" x="555" y="242" text-anchor="middle">07장 · 내장</text>
+    <!-- PGroonga: 양쪽 -->
+    <rect class="box-v" x="680" y="40" width="160" height="214" rx="10"/>
+    <text class="lg" x="760" y="80" text-anchor="middle">PGroonga</text>
+    <text class="sm" x="760" y="110" text-anchor="middle">2글자 조각으로 자르고</text>
+    <text class="sm" x="760" y="130" text-anchor="middle">(TokenBigram)</text>
+    <text class="sm" x="760" y="160" text-anchor="middle">검색어 문법 · 점수까지</text>
+    <text class="sm mono" x="760" y="190" text-anchor="middle">&amp;@~ · pgroonga_score</text>
+    <text class="sm ta" x="760" y="232" text-anchor="middle">06장 · 외부 확장</text>
+    <!-- 보조 -->
+    <rect class="box dash" x="20" y="276" width="630" height="44" rx="8"/>
+    <text class="sm" x="335" y="303" text-anchor="middle">보조 도구 — fuzzystrmatch levenshtein (편집 거리, 07장 오타 교정) · btree_gin (복합 GIN, 07장 패싯)</text>
+    <text class="sm tm" x="760" y="303" text-anchor="middle">화살표 = 배운 순서</text>
+  </svg>
+  <figcaption>그림 10-1. 검색 방식 지도. 위 줄은 글자 그대로(또는 글자 조각)를 맞추고, 아래 줄은 문서를 단어로 바꿔 맞춘다. PGroonga 는 글자 조각으로 자르면서 검색어 문법·점수도 갖춘 검색 엔진이라 양쪽에 걸친다.</figcaption>
+</figure>
+
+<p>두 계열의 차이를 한 문장으로 줄이면 이렇다.</p>
+<ul>
+  <li><strong>글자 맞추기</strong>는 "이 글자가 들어 있나"를 본다. 조사가 붙어도, 단어 가운데여도 찾는다. 대신 글자가 다른 같은 뜻(랩탑 ↔ 노트북)은 모른다.</li>
+  <li><strong>단어 맞추기</strong>는 "이 단어가 있나"를 본다. 순위·검색어 문법·동의어를 붙이기 쉽다. 대신 단어 경계가 어긋나면(한국어 조사) 놓친다.</li>
+</ul>
+
+<h2><span class="step-no">②</span>처리 과정 — 저장할 때 쪼개고, 검색할 때 비교한다</h2>
+<p>
+  모든 방식은 같은 두 단계로 움직인다. <strong>저장할 때</strong> 글을 어떤 단위로 쪼개 인덱스에 넣고,
+  <strong>검색할 때</strong> 검색어도 같은 단위로 쪼개 인덱스에서 맞는 행을 찾는다. 방식의 차이는 결국 "쪼개는 단위" 와 "비교하는 법" 이다.
+  아래 그림은 같은 글 <code>"검색은 빠르다"</code> 를 방식마다 어떻게 다루는지 나란히 놓았다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 500" role="img" aria-labelledby="fig102-t">
+    <title id="fig102-t">방식별 처리 과정: 저장할 때 쪼개는 단위, 인덱스, 검색할 때 비교하는 법</title>
+    <text class="b tm" x="20" y="24">방식</text>
+    <text class="b tm" x="160" y="24">① 저장할 때 — 무엇으로 쪼개나</text>
+    <text class="b tm" x="430" y="24">② 인덱스</text>
+    <text class="b tm" x="640" y="24">③ 검색할 때 — 무엇을 비교하나</text>
+
+    <!-- LIKE -->
+    <text class="b" x="20" y="72">LIKE / ILIKE</text>
+    <rect class="box" x="160" y="44" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="66">쪼개지 않는다 — 글자 그대로</text>
+    <text class="sm mono tm" x="172" y="86">'검색은 빠르다'</text>
+    <path class="ln" d="M400,72 L424,72" marker-end="url(#ar)"/>
+    <rect class="box" x="430" y="44" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="66">B-tree</text>
+    <text class="sm tm" x="442" y="86">글자 순으로 정렬해 둔다</text>
+    <path class="ln" d="M610,72 L634,72" marker-end="url(#ar)"/>
+    <rect class="box" x="640" y="44" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="66">LIKE '검색%'</text>
+    <text class="sm tm" x="652" y="86">정렬된 범위만 읽는다 (앞부분)</text>
+
+    <!-- trgm -->
+    <text class="b" x="20" y="148">pg_trgm</text>
+    <rect class="box-a" x="160" y="120" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="142">3글자 조각으로 자른다</text>
+    <text class="sm tm" x="172" y="162">한글 조각은 해시값으로 저장</text>
+    <path class="ln" d="M400,148 L424,148" marker-end="url(#ar)"/>
+    <rect class="box-a" x="430" y="120" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="142">GIN gin_trgm_ops</text>
+    <text class="sm tm" x="442" y="162">조각 → 그 조각이 있는 행</text>
+    <path class="ln" d="M610,148 L634,148" marker-end="url(#ar)"/>
+    <rect class="box-a" x="640" y="120" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="142">%  &lt;%  similarity</text>
+    <text class="sm tm" x="652" y="162">겹친 조각 비율 = 유사도</text>
+
+    <!-- bigm -->
+    <text class="b" x="20" y="224">pg_bigm</text>
+    <rect class="box-warn" x="160" y="196" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="218">2글자 조각으로 자른다</text>
+    <text class="sm mono tm" x="172" y="238">{검색, 색은, "은 ", " 검"} …</text>
+    <path class="ln" d="M400,224 L424,224" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="430" y="196" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="218">GIN gin_bigm_ops</text>
+    <text class="sm tm" x="442" y="238">2글자 조각 → 행</text>
+    <path class="ln" d="M610,224 L634,224" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="640" y="196" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="218">LIKE '%검색%'</text>
+    <text class="sm tm" x="652" y="238">조각을 다 가진 행 → 재확인</text>
+
+    <!-- FTS -->
+    <text class="b" x="20" y="300">FTS</text>
+    <rect class="box-ok" x="160" y="272" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="294">단어(어절)로 자른다 — simple</text>
+    <text class="sm mono tm" x="172" y="314">'검색은' '빠르다'</text>
+    <path class="ln" d="M400,300 L424,300" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="430" y="272" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="294">GIN tsvector</text>
+    <text class="sm tm" x="442" y="314">단어 → 그 단어가 있는 행</text>
+    <path class="ln" d="M610,300 L634,300" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="640" y="272" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="294">@@ tsquery</text>
+    <text class="sm tm" x="652" y="314">'검색' ≠ '검색은' → 못 찾음</text>
+
+    <!-- FTS + rank -->
+    <text class="b" x="20" y="376">FTS + 순위</text>
+    <rect class="box-ok" x="160" y="348" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="370">FTS 와 같음 + 가중치</text>
+    <text class="sm tm" x="172" y="390">제목 A · 본문 B (setweight)</text>
+    <path class="ln" d="M400,376 L424,376" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="430" y="348" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="370">같은 GIN</text>
+    <text class="sm tm" x="442" y="390">거르기만 한다</text>
+    <path class="ln" d="M610,376 L634,376" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="640" y="348" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="370">ts_rank → ORDER BY</text>
+    <text class="sm tm" x="652" y="390">맞은 행마다 점수 (인덱스 밖)</text>
+
+    <!-- PGroonga -->
+    <text class="b" x="20" y="452">PGroonga</text>
+    <rect class="box-v" x="160" y="424" width="240" height="56" rx="8"/>
+    <text class="sm" x="172" y="446">TokenBigram — 2글자씩</text>
+    <text class="sm mono tm" x="172" y="466">"검색", "색은", "은" …</text>
+    <path class="ln" d="M400,452 L424,452" marker-end="url(#ar)"/>
+    <rect class="box-v" x="430" y="424" width="180" height="56" rx="8"/>
+    <text class="sm mono" x="442" y="446">PGroonga 인덱스</text>
+    <text class="sm tm" x="442" y="466">Groonga 파일에 따로 저장</text>
+    <path class="ln" d="M610,452 L634,452" marker-end="url(#ar)"/>
+    <rect class="box-v" x="640" y="424" width="200" height="56" rx="8"/>
+    <text class="sm mono" x="652" y="446">&amp;@~ 검색어 문법</text>
+    <text class="sm tm" x="652" y="466">OR · 제외 · pgroonga_score</text>
+  </svg>
+  <figcaption>그림 10-2. 방식별 처리 과정. 쪼개는 단위가 작을수록(2·3글자 조각) 조사·부분 일치에 강하고, 단위가 클수록(단어) 정확하고 순위·문법을 붙이기 쉽다. 순위는 인덱스가 거른 뒤 행마다 따로 계산한다.</figcaption>
+</figure>
+<p class="callout">
+  색인과 검색어는 <strong>같은 방식으로 쪼개야</strong> 맞는다. 예를 들어 동의어용 컬럼은 <code>ko_search</code> 로 만들었으므로 검색어도
+  <code>to_tsquery('ko_search', …)</code> 로 만든다. 한쪽만 <code>simple</code> 이면 동의어가 적용되지 않는다 (07장).
+</p>
+
+<h2><span class="step-no">③</span>방식별 카드 — 원리 · 장점 · 대가 · 측정값</h2>
+<p>
+  측정값은 08장의 100만 건(<code>products_big</code>) 결과다. 방식마다 검색어와 대상 컬럼이 달라서,
+  <strong>방식끼리 시간을 비교하는 값이 아니라 "그 방식에서 인덱스가 얼마나 도움이 되나"</strong>를 보는 값이다.
+</p>
+
+<h3>LIKE / ILIKE — 글자 그대로 (02장)</h3>
+<p>원리: 패턴의 글자 자리를 그대로 맞춘다. <code>'검색%'</code> 는 앞부분, <code>'%검색%'</code> 는 어디든.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>내장 · 가장 단순하다. 쿼리를 바로 이해할 수 있다</td><td>B-tree 는 앞부분 일치에만 쓰인다. <code>'%…%'</code> 는 trgm GIN 이 있어야 빠르다</td></tr>
+    <tr><td>앞부분 일치 B-tree 는 가장 작고 빠르다 (43 MB, 0.5초 생성)</td><td>점수가 없어 순위를 매길 수 없다. 오타·동의어를 모른다</td></tr>
+  </tbody>
+</table>
+<p>측정: 앞부분 96~118 ms → <strong>0.14~0.18 ms</strong> (약 700배) · ILIKE 부분 일치 189~202 ms → <strong>2.7~2.9 ms</strong> (약 70배)</p>
+
+<h3>pg_trgm — 3글자 조각 유사도 (03장)</h3>
+<p>원리: 글자를 3글자 조각으로 잘라, 검색어와 겹친 조각의 비율(유사도)을 본다.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>"얼마나 비슷한가"를 숫자로 준다 → 오타 허용, 유사도 순 정렬</td><td>2글자 검색어는 3글자 조각이 안 나와 인덱스로 잘 걸러지지 않는다 (06장)</td></tr>
+    <tr><td>ILIKE <code>'%…%'</code> 도 이 인덱스로 빨라진다</td><td>뜻은 모른다 — "노트북"과 "랩탑"은 조각이 하나도 겹치지 않는다</td></tr>
+  </tbody>
+</table>
+<p>측정: 유사도 760~863 ms → <strong>7.0~8.5 ms</strong> (약 100배) · 인덱스 35 MB</p>
+
+<h3>FTS — 단어 검색 (04장)</h3>
+<p>원리: 문서를 단어(lexeme) 목록 <code>tsvector</code> 로 바꿔 저장하고, 검색어 <code>tsquery</code> 의 단어가 있는지 <code>@@</code> 로 본다.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>정확하다 — 단어로 쓰인 글만 남는다. 검색창 문법(OR · 제외 · 구문)을 쓴다</td><td>simple 설정은 어절을 통째로 단어로 본다. "검색"으로 "검색은"을 못 찾는다 (11건 vs 글자 기준 28건)</td></tr>
+    <tr><td>순위 · 하이라이트 · 동의어 사전을 붙일 수 있다. 인덱스가 작다 (26 MB)</td><td>한국어 형태소 분석은 별도 확장이 필요하다 (06장, 소개만)</td></tr>
+  </tbody>
+</table>
+<p>측정: 119~120 ms → <strong>5.3~5.4 ms</strong> (약 22배)</p>
+
+<h3>FTS + 순위 · 하이라이트 (05장)</h3>
+<p>원리: FTS 로 거른 행마다 <code>ts_rank</code> 점수를 계산해 정렬한다. 제목(A)에 나오면 본문(B)보다 점수가 높다.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>관련도 높은 결과가 먼저 나온다. <code>ts_headline</code> 으로 일치 부분을 표시한다</td><td>점수는 인덱스 밖에서 맞은 행 전부에 대해 계산한다. 일치가 많으면 비싸다</td></tr>
+    <tr><td>점수의 절대값이 아니라 같은 검색어 안의 순서로 쓴다</td><td>'무선'(50,257건 일치) 상위 20건: id 순 0.33~0.46 ms vs 순위 순 약 180~220 ms</td></tr>
+  </tbody>
+</table>
+<p>측정: 08장 SQL 의 검색어 114~127 ms → <strong>4.5~5.0 ms</strong> (약 25배). 일치가 아주 많으면 인덱스를 꺼도(약 130 ms) 비슷하거나 더 빠를 수 있다 (08장 그림 8-4).</p>
+
+<h3>pg_bigm — 2글자 조각 (06장)</h3>
+<p>원리: 2글자 조각 GIN 으로 후보를 거른 뒤, 원래 <code>LIKE '%…%'</code> 조건으로 다시 확인한다.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>기존 LIKE 쿼리를 그대로 두고 인덱스만 더한다. 조사가 붙은 글도 찾는다 (11 → 28건)</td><td>외부 확장이라 이미지에 직접 설치해야 한다</td></tr>
+    <tr><td>2글자 검색어도 인덱스로 거른다 (후보 120행 → 27행)</td><td>긴 검색어는 흔한 조각('에서'·'제품')까지 읽어 이득이 작다. 점수가 없다 (제목은 <code>bigm_similarity</code>)</td></tr>
+  </tbody>
+</table>
+<p>측정: 긴 검색어 131~142 ms → <strong>51~54 ms</strong> (약 2.6배) · 인덱스 60 MB</p>
+
+<h3>PGroonga — 검색 엔진을 확장으로 (06장)</h3>
+<p>원리: Groonga 전문 검색 엔진을 인덱스로 붙인다. 2글자 조각(TokenBigram)으로 자르고, <code>&amp;@~</code> 검색어 문법과 <code>pgroonga_score</code> 점수를 준다.</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>조사 · 부분 일치 · OR · 제외 · 점수를 하나로 처리한다</td><td>인덱스가 크다 — 390 MB 로 테이블(464 MB)에 가깝다. 백업 크기도 는다</td></tr>
+    <tr><td>여러 컬럼(<code>ARRAY[name, description]</code>)을 한 인덱스로</td><td>인덱스 없이는 행마다 계산이 비싸 사실상 못 쓴다 (43.9초)</td></tr>
+  </tbody>
+</table>
+<p>측정: 43.9초 → <strong>49~51 ms</strong> (약 900배)</p>
+
+<h3>보조 — 동의어 사전 · levenshtein (07장)</h3>
+<table>
+  <thead><tr><th>도구</th><th>하는 일 · 대가</th></tr></thead>
+  <tbody>
+    <tr><td>synonym 사전 + <code>ko_search</code></td><td>"랩탑"을 "노트북"으로 바꿔 색인·검색한다 (336 → 669건). 사전은 사람이 관리하고, 바꾸면 컬럼을 다시 만들어야 한다</td></tr>
+    <tr><td><code>levenshtein</code> (fuzzystrmatch)</td><td>글자를 몇 번 고쳐야 같아지는지 센다. "노트븍" → "노트북" 제안. 0건일 때만 쓰므로 클릭이 한 번 더 든다</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="step-no">④</span>장단점 비교 — 필요한 것으로 고른다</h2>
+<p>"무엇이 가장 좋은가" 가 아니라 "이 요구에는 무엇이 강한가" 로 본다.</p>
+<table>
+  <thead><tr><th>요구</th><th>강한 방식</th><th>약한 방식 (이유)</th></tr></thead>
+  <tbody>
+    <tr><td>단어 가운데 글자로 찾기</td><td>ILIKE + trgm GIN · pg_bigm · PGroonga</td><td>FTS (단어 통째로 비교) · B-tree (앞부분만)</td></tr>
+    <tr><td>조사 붙은 한국어</td><td>pg_bigm · PGroonga</td><td>FTS simple ("검색" ≠ "검색은")</td></tr>
+    <tr><td>2글자 검색어</td><td>pg_bigm · PGroonga</td><td>pg_trgm (3글자 조각이 안 나옴)</td></tr>
+    <tr><td>오타 허용</td><td>pg_trgm 유사도 · levenshtein</td><td>LIKE · FTS · pg_bigm (글자 그대로)</td></tr>
+    <tr><td>같은 뜻 다른 말</td><td>FTS + 동의어 사전</td><td>글자 맞추기 계열 전부 (글자가 안 겹침)</td></tr>
+    <tr><td>관련도 순 정렬</td><td>FTS ts_rank · PGroonga score</td><td>LIKE · pg_bigm (점수 없음)</td></tr>
+    <tr><td>검색창 문법 (OR · 제외)</td><td>FTS websearch_to_tsquery · PGroonga &amp;@~</td><td>LIKE · pg_trgm</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>비용 (100만 건)</th><th>작음</th><th>큼</th></tr></thead>
+  <tbody>
+    <tr><td>인덱스 크기</td><td>FTS GIN 26 MB · trgm 35 MB · B-tree 43 MB</td><td>pg_bigm 60 MB · PGroonga 390 MB</td></tr>
+    <tr><td>인덱스 생성</td><td>B-tree 0.5초 · FTS 1.0~1.1초 · trgm 1.3~1.4초</td><td>pg_bigm 4.2초 · PGroonga 5.3~6.0초</td></tr>
+    <tr><td>설치</td><td>LIKE · FTS (내장) · pg_trgm · fuzzystrmatch (contrib)</td><td>pg_bigm · PGroonga (이미지 빌드)</td></tr>
+  </tbody>
+</table>
+<p class="callout warn">
+  인덱스는 방식마다 하나씩 따로 필요하고, 그만큼 디스크와 쓰기 비용이 는다. 08장에서 100만 건 테이블과 인덱스 5개를 더하자 DB 가 177 MB → 1,217 MB 가 됐고, 그중 PGroonga 인덱스만 390 MB 다.
+  모든 방식을 다 켜지 말고 <strong>실제로 쓰는 기능의 인덱스만</strong> 만든다.
+</p>
+
+<h2><span class="step-no">⑤</span>지금 프로젝트의 기능별 조합</h2>
+<p>
+  이 프로젝트는 기능마다 화면을 나눠 두었다. 그림 10-3 은 그 기능들을 검색창 하나에 이어 붙였을 때의 흐름이다.
+  기능마다 다른 방식을 쓰지만, 모두 같은 <code>products</code> 테이블과 PostgreSQL 하나 위에서 돈다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 400" role="img" aria-labelledby="fig103-t">
+    <title id="fig103-t">검색창 요청 흐름: 입력 중 자동완성, 검색(동의어 선택), 0건이면 오타 제안, 패싯, 페이지</title>
+    <!-- 입력 -->
+    <rect class="box" x="20" y="20" width="150" height="60" rx="10"/>
+    <text class="b" x="95" y="46" text-anchor="middle">검색창</text>
+    <text class="sm tm" x="95" y="66" text-anchor="middle">사용자 입력</text>
+    <!-- 자동완성 -->
+    <path class="ln" d="M170,50 L234,50" marker-end="url(#ar)"/>
+    <text class="sm tm" x="178" y="42">글자마다</text>
+    <rect class="box-a" x="240" y="16" width="290" height="68" rx="10"/>
+    <text class="b" x="254" y="40">자동완성</text>
+    <text class="sm mono" x="254" y="60">product_terms WHERE word LIKE '무%'</text>
+    <text class="sm tm" x="254" y="76">단어 목록 MV + B-tree text_pattern_ops</text>
+    <!-- 검색 (동의어 포함) -->
+    <path class="ln" d="M95,80 L95,134" marker-end="url(#ar)"/>
+    <text class="sm tm" x="102" y="112">Enter</text>
+    <rect class="box-ok" x="20" y="140" width="400" height="92" rx="10"/>
+    <text class="b" x="34" y="164">검색 (메인)</text>
+    <text class="sm mono" x="34" y="184">search_vector @@ websearch_to_tsquery('simple', …)</text>
+    <text class="sm tm" x="34" y="200">FTS · GIN tsvector</text>
+    <text class="sm" x="34" y="222">동의어를 쓰면: search_vector_syn @@ … ('ko_search', …)</text>
+    <!-- 0건 -->
+    <path class="ln" d="M420,186 L524,186" marker-end="url(#ar)"/>
+    <text class="sm tm" x="440" y="178">0건이면</text>
+    <rect class="box-warn" x="530" y="152" width="310" height="68" rx="10"/>
+    <text class="b" x="544" y="176">오타 제안 "혹시 ○○?"</text>
+    <text class="sm mono" x="544" y="196">word % $1 AND levenshtein(word, $1) ≤ 2</text>
+    <text class="sm tm" x="544" y="212">product_terms · trgm GIN · 후보 5개</text>
+    <!-- 패싯 -->
+    <path class="ln" d="M165,232 L165,284" marker-end="url(#ar)"/>
+    <text class="sm tm" x="172" y="264">결과가 있으면</text>
+    <rect class="box-a" x="20" y="290" width="380" height="68" rx="10"/>
+    <text class="b" x="34" y="314">패싯 — 카테고리 · 브랜드 건수</text>
+    <text class="sm mono" x="34" y="334">같은 조건 + GROUP BY category / brand</text>
+    <text class="sm tm" x="34" y="350">복합 GIN (search_vector, category) · btree_gin</text>
+    <!-- 페이지 -->
+    <path class="ln" d="M400,324 L454,324" marker-end="url(#ar)"/>
+    <rect class="box-a" x="460" y="290" width="380" height="68" rx="10"/>
+    <text class="b" x="474" y="314">페이지 — 다음 20건</text>
+    <text class="sm mono" x="474" y="334">ORDER BY price, id + keyset (price, id) &gt; (…)</text>
+    <text class="sm tm" x="474" y="350">B-tree (price, id) · OFFSET 은 뒤로 갈수록 느림</text>
+    <text class="sm tm" x="20" y="390">파랑 = B-tree·보조 인덱스 · 초록 = FTS · 주황 = 0건일 때만</text>
+  </svg>
+  <figcaption>그림 10-3. 검색창 하나에 붙는 기능과 그 기능이 쓰는 방식. 메인 검색은 FTS 하나이고, 나머지는 메인 검색의 앞(자동완성)·안(동의어)·뒤(0건 제안·패싯·페이지)에 붙는다.</figcaption>
+</figure>
+
+<table>
+  <thead><tr><th>기능 (화면)</th><th>쓰는 방식 · 인덱스</th><th>자세히</th></tr></thead>
+  <tbody>
+    <tr><td>자동완성 (<code>/features/<wbr>autocomplete</code>)</td><td><code>ts_stat</code> 으로 만든 단어 목록 MV <code>product_terms</code> 에서 <code>LIKE '입력%'</code>, 많이 쓰인 순 10개 · B-tree <code>text_pattern_ops</code></td><td>07장 7-1</td></tr>
+    <tr><td>오타 교정 (<code>/features/<wbr>typo</code>)</td><td>FTS 결과가 0건일 때만 <code>product_terms</code> 에서 <code>word % 검색어</code> + <code>levenshtein ≤ 2</code> 로 후보 5개 · trgm GIN</td><td>07장 7-2</td></tr>
+    <tr><td>동의어 (<code>/features/<wbr>typo</code>)</td><td><code>search_vector_syn</code> @@ <code>ko_search</code> · GIN — simple 과 건수 비교</td><td>07장 7-3</td></tr>
+    <tr><td>패싯 (<code>/features/<wbr>facets</code>)</td><td>FTS 조건 + <code>GROUP BY category</code> / <code>brand</code>, 자기 필터는 빼고 센다 · 복합 GIN</td><td>07장 7-4</td></tr>
+    <tr><td>페이지 (<code>/features/<wbr>pagination</code>)</td><td>같은 FTS 조건을 OFFSET 과 keyset <code>(price, id)</code> 로 비교 · B-tree <code>(price, id)</code></td><td>07장 7-5</td></tr>
+    <tr><td>방식 비교 (<code>/playground</code>)</td><td>6방식 — ILIKE · pg_trgm <code>&lt;%</code> · FTS · FTS+순위 · pg_bigm LIKE · PGroonga <code>&amp;@~</code> (글 120건 / 상품 1만 건)</td><td>02~06장</td></tr>
+    <tr><td>성능 비교 (<code>/bench</code>)</td><td>7방식을 100만 건 <code>products_big</code> 에서 인덱스 사용 / 끔으로 측정 · 인덱스 5개</td><td>08장</td></tr>
+  </tbody>
+</table>
+<p>
+  눈여겨볼 점: 메인 검색·패싯·페이지는 모두 <strong>같은 FTS 조건</strong>을 쓴다. 조건이 같아야 검색 결과 건수와 패싯 건수, 페이지 수가 서로 맞는다.
+  자동완성과 오타 교정은 상품 테이블이 아니라 <strong>단어 목록(<code>product_terms</code>)</strong>을 찾는다 — 후보로 보여 줄 것이
+  상품이 아니라 단어이기 때문이다. 대신 상품이 바뀌면 단어 목록을 다시 계산(<code>REFRESH</code>)해야 한다 (08장).
+</p>
+
+<h2><span class="step-no">⑥</span>고르는 순서와 정리</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 250" role="img" aria-labelledby="fig104-t">
+    <title id="fig104-t">검색 방식을 고르는 순서: FTS 로 시작, 한국어, 보조 기능, 규모가 커지면 검색엔진 검토</title>
+    <rect class="box-ok" x="20" y="30" width="180" height="96" rx="10"/>
+    <text class="b" x="110" y="58" text-anchor="middle">1. 메인 검색</text>
+    <text class="sm" x="110" y="82" text-anchor="middle">FTS + 순위</text>
+    <text class="sm tm" x="110" y="104" text-anchor="middle">내장 · 인덱스 작음</text>
+    <path class="ln" d="M200,78 L234,78" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="240" y="30" width="180" height="96" rx="10"/>
+    <text class="b" x="330" y="58" text-anchor="middle">2. 한국어가 아쉬우면</text>
+    <text class="sm" x="330" y="82" text-anchor="middle">가볍게: pg_bigm</text>
+    <text class="sm" x="330" y="104" text-anchor="middle">기능 많이: PGroonga</text>
+    <path class="ln" d="M420,78 L454,78" marker-end="url(#ar)"/>
+    <rect class="box-a" x="460" y="30" width="180" height="96" rx="10"/>
+    <text class="b" x="550" y="58" text-anchor="middle">3. 요구가 생기면</text>
+    <text class="sm" x="550" y="82" text-anchor="middle">자동완성 · 오타 · 동의어</text>
+    <text class="sm" x="550" y="104" text-anchor="middle">패싯 · keyset</text>
+    <path class="ln" d="M640,78 L674,78" marker-end="url(#ar)"/>
+    <rect class="box-v" x="680" y="30" width="160" height="96" rx="10"/>
+    <text class="b" x="760" y="58" text-anchor="middle">4. 커지면</text>
+    <text class="sm" x="760" y="82" text-anchor="middle">09장 체크리스트로</text>
+    <text class="sm" x="760" y="104" text-anchor="middle">검색엔진 검토</text>
+    <rect class="box dash" x="20" y="160" width="820" height="64" rx="10"/>
+    <text class="sm" x="430" y="186" text-anchor="middle">단계마다 확인: 인덱스를 만들고 EXPLAIN 으로 실제로 쓰이는지 · 실제 데이터 규모에서 시간을 잰다 (08장 /bench)</text>
+    <text class="sm tm" x="430" y="208" text-anchor="middle">데이터가 적으면 Seq Scan 이 더 빠를 수도 있다 (02장 articles 120건)</text>
+  </svg>
+  <figcaption>그림 10-4. 고르는 순서 (추정: 일반적인 상품·게시글 검색 기준). 처음부터 모든 방식을 켜지 않고, 메인 검색에서 시작해 필요한 것만 더한다.</figcaption>
+</figure>
+
+<ul>
+  <li>검색 방식은 <strong>쪼개는 단위</strong>(글자 그대로 · 3글자 · 2글자 · 단어)와 <strong>비교하는 법</strong>(범위 · 유사도 · 포함 · 점수)의 조합이다.</li>
+  <li>글자 맞추기 계열은 조사·부분 일치·오타에 강하고, 단어 맞추기 계열은 정확도·순위·문법·동의어에 강하다. PGroonga 는 양쪽을 한 인덱스로 하는 대신 크다.</li>
+  <li>실무에서는 메인 검색 하나(이 프로젝트는 FTS)에 자동완성 · 0건 제안 · 동의어 · 패싯 · 페이지를 붙인다. 기능마다 맞는 방식과 인덱스가 다르다.</li>
+  <li>인덱스는 기능마다 따로 들고 비용도 따로 든다. 쓰는 기능의 인덱스만 만들고, EXPLAIN 과 실제 규모의 측정으로 확인한다.</li>
+  <li>여기까지로 부족해지는 신호(쓰기 폭주 · 형태소 분석 · 대규모 분산)가 보이면 09장의 기준으로 전용 검색엔진을 검토한다.</li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="09-compare.html">← 이전: 09. 검색엔진 비교</a>
+  <span class="disabled">다음 장 없음 (마지막 장)</span>
+</nav>
+</main>
+</body>
+</html>
