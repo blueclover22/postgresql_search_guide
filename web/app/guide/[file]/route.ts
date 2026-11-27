@@ -1,9 +1,10 @@
 import { readGuideFile } from "@/lib/guide";
 
-// docs/guide 의 HTML·CSS 를 원본 그대로 응답한다 (파일을 직접 열었을 때와 같은 화면)
+// docs/guide 의 HTML·CSS·JS 를 원본 그대로 응답한다 (파일을 직접 열었을 때와 같은 화면)
 const CONTENT_TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
 };
 
 export async function GET(_request: Request, { params }: RouteContext<"/guide/[file]">) {

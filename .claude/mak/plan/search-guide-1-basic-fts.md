@@ -241,4 +241,4 @@ CREATE TABLE products (
 | # | Step | verify (성공 기준) | Status |
 | :-- | :--- | :--- | :--- |
 | 6 | playground 비교 기능 | lint·build 통과, ego-browser 로 추천어 클릭 실행, 실행 비교표 4행 + scan 노드, 대상표 인덱스가 `pg_indexes` 와 일치, 01장 SQL 실행 후 새로고침 시 인덱스 칸 변화 | ✅ done |
-| 7 | 테마 전환 + 가독성 | lint·build 통과, ego-browser 로 앱(홈·playground)·가이드 5장(http·file://) 기본 라이트, 버튼 전환 후 새로고침·페이지 이동에도 유지, 두 테마 본문·링크 대비 4.5:1 이상(계산 스타일로 측정), `/guide/guide.js` 200 | ⬜ todo |
+| 7 | 테마 전환 + 가독성 | lint·build 통과, ego-browser 로 앱(홈·playground)·가이드 5장(http·file://) 기본 라이트, 버튼 전환 후 새로고침·페이지 이동에도 유지, 두 테마 본문·링크 대비 4.5:1 이상(계산 스타일로 측정), `/guide/guide.js` 200 | ✅ done |

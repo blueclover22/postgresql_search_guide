@@ -2,12 +2,13 @@
    외부 폰트·라이브러리 없이 라이트/다크 모두 읽히도록 색은 CSS 변수로만 지정한다. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #ffffff;
   --fg: #1f2328;
   --muted: #59636e;
   --border: #d0d7de;
   --panel: #f6f8fa;
+  --th-bg: #eaeef2;
   --code-bg: #f3f4f6;
   --link: #0b5cad;
   --accent: #2563eb;
@@ -23,27 +24,28 @@
   --mark: #fde68a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1115;
-    --fg: #e6e6e6;
-    --muted: #9aa4af;
-    --border: #3a414a;
-    --panel: #1a1e24;
-    --code-bg: #161a20;
-    --link: #7cb7ff;
-    --accent: #60a5fa;
-    --accent-soft: #1e3a5f;
-    --ok: #4ade80;
-    --ok-soft: #14361f;
-    --warn: #fbbf24;
-    --warn-soft: #3d2e0a;
-    --bad: #f87171;
-    --bad-soft: #401616;
-    --violet: #a78bfa;
-    --violet-soft: #2e2350;
-    --mark: #8a6d0b;
-  }
+/* 다크 테마 — guide.js 가 <html data-theme="dark"> 를 붙일 때만 적용한다 (OS 설정은 따르지 않음) */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16191e;
+  --fg: #e6e8eb;
+  --muted: #a3adb8;
+  --border: #3d444d;
+  --panel: #1f242b;
+  --th-bg: #282e36;
+  --code-bg: #1c2026;
+  --link: #8cc4ff;
+  --accent: #60a5fa;
+  --accent-soft: #1e3352;
+  --ok: #4ade80;
+  --ok-soft: #14361f;
+  --warn: #fbbf24;
+  --warn-soft: #3d2e0a;
+  --bad: #f87171;
+  --bad-soft: #401616;
+  --violet: #a78bfa;
+  --violet-soft: #2e2350;
+  --mark: #6b5208;
 }
 
 * {
@@ -56,27 +58,42 @@ body {
   color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo",
     "Noto Sans KR", sans-serif;
-  line-height: 1.7;
+  font-size: 17px;
+  line-height: 1.75;
 }
 
 main {
-  max-width: 920px;
+  max-width: 900px;
   margin: 0 auto;
   padding: 24px 20px 64px;
 }
 
 a {
   color: var(--link);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 h1 {
   font-size: 2rem;
-  margin: 0.5em 0 0.3em;
+  line-height: 1.3;
+  margin: 0.8em 0 0.4em;
 }
 
 h2 {
-  font-size: 1.4rem;
-  margin: 2.2em 0 0.6em;
+  font-size: 1.45rem;
+  line-height: 1.4;
+  margin: 2.4em 0 0.7em;
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--border);
 }
@@ -111,6 +128,7 @@ pre {
 
 code {
   padding: 0.1em 0.35em;
+  border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--code-bg);
 }
@@ -121,11 +139,12 @@ pre {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--code-bg);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 pre code {
   padding: 0;
+  border: 0;
   background: none;
 }
 
@@ -148,18 +167,25 @@ mark {
 table {
   width: 100%;
   border-collapse: collapse;
-  margin: 12px 0;
+  margin: 16px 0;
+  font-size: 0.95em;
+  line-height: 1.6;
 }
 
 th,
 td {
-  padding: 6px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
 
 th {
+  background: var(--th-bg);
+  font-weight: 600;
+}
+
+tbody tr:nth-child(even) td {
   background: var(--panel);
 }
 
@@ -184,6 +210,22 @@ th {
 
 .nav-bottom {
   margin-top: 48px;
+}
+
+/* guide.js 가 상단 이동 막대에 붙이는 라이트/다크 전환 버튼 */
+.theme-toggle {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: var(--accent);
 }
 
 /* ---------- 안내 상자 ---------- */

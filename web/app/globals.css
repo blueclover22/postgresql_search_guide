@@ -1,8 +1,30 @@
 @import "tailwindcss";
 
+/* dark: 유틸리티는 OS 설정이 아니라 <html data-theme="dark"> 를 따른다 (layout 의 인라인 스크립트·전환 버튼이 지정) */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
 :root {
+  color-scheme: light;
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1f2328;
+  --border: #d0d7de;
+  --th-bg: #eef1f4;
+  --zebra: #f8f9fa;
+  --code-bg: #f3f4f6;
+  --focus: #2563eb;
+  --summary: #0b5cad;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #16191e;
+  --foreground: #e6e8eb;
+  --border: #3d444d;
+  --th-bg: #262b33;
+  --zebra: #1c2026;
+  --code-bg: #1f242b;
+  --focus: #60a5fa;
+  --summary: #8cc4ff;
 }
 
 @theme inline {
@@ -12,15 +34,59 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* 작은 글씨(text-sm·text-xs)를 한 단계 키워 설명문을 읽기 쉽게 한다 */
+@theme {
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.65;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.6;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR",
+    sans-serif;
+  line-height: 1.7;
+}
+
+/* 표·코드·접기 공통 가독성. base 레이어라 화면별 유틸리티(선택 강조 등)가 우선한다 */
+@layer base {
+  th {
+    background: var(--th-bg);
+    font-weight: 600;
+  }
+
+  tbody tr:nth-child(even) {
+    background: var(--zebra);
+  }
+
+  pre {
+    border: 1px solid var(--border);
+    line-height: 1.55;
+  }
+
+  :not(pre) > code {
+    padding: 0.05em 0.3em;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--code-bg);
+  }
+
+  details > summary {
+    color: var(--summary);
+  }
+
+  details > summary:hover {
+    text-decoration: underline;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 }
