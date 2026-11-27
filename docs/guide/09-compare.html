@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09. 검색엔진 비교와 선택 — PostgreSQL 검색 vs 전용 검색엔진</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="08-perf.html">← 이전: 08. 성능과 운영</a>
+  <span class="disabled">다음 장 없음 (마지막 장)</span>
+</nav>
+
+<h1>09. 검색엔진 비교와 선택 — PostgreSQL 검색 vs 전용 검색엔진</h1>
+<p class="lead">
+  00~08장은 검색을 모두 PostgreSQL 안에서 했다. 이 장은 같은 일을 하는 전용 검색엔진 —
+  <strong>Elasticsearch · OpenSearch · Solr · Meilisearch · Typesense</strong> — 과, PostgreSQL 안에서 BM25 를 쓰는 <strong>ParadeDB</strong> 를 나란히 놓고 비교한다.
+  어느 쪽이 무조건 낫다는 이야기가 아니다. 각 방식이 무엇을 주고 대신 무엇을 요구하는지 보고, 내 서비스에 맞는 쪽을 고르는 기준을 세운다.
+  이 장은 화면 없이 읽는 장이다.
+</p>
+<p class="callout">
+  이 장의 사실은 2026-11 조사 기준이다. 버전과 라이선스는 바뀔 수 있으니 날짜 표시가 있는 항목은 공식 문서를 다시 확인한다.
+  "~로 알려져 있다" 라고 쓴 항목은 이번 조사에서 공식 문서로 직접 확인하지 못한 내용이다.
+  이 가이드는 PostgreSQL 18 기준이며, 조사 시점에 PostgreSQL 19 가 2026-11-19 에 출시됐다.
+</p>
+
+<h2><span class="step-no">①</span>두 가지 구조 — 검색을 어디서 하나</h2>
+<p>
+  가장 큰 차이는 기능이 아니라 <strong>구조</strong>다. PostgreSQL 검색(FTS·pg_trgm·pg_bigm·PGroonga)은 DB 안의 인덱스라서 데이터를 다른 곳으로 옮기지 않는다.
+  전용 검색엔진은 별도 프로세스·클러스터라서 원본 데이터(보통 RDB)를 검색엔진으로 <strong>복사</strong>해야 하고, 그 복사를 계속 맞춰 주는 동기화가 필요하다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 340" role="img" aria-labelledby="fig91-t">
+    <title id="fig91-t">PostgreSQL 안에서 검색하는 구조와 별도 검색엔진으로 동기화하는 구조 비교</title>
+    <!-- A. PostgreSQL 안에서 검색 -->
+    <text x="20" y="22" class="sm b ta">A. PostgreSQL 안에서 검색 (00~08장)</text>
+    <rect class="box" x="20" y="44" width="130" height="60" rx="8"/>
+    <text x="85" y="79" text-anchor="middle">애플리케이션</text>
+    <path class="ln" d="M150,74 L196,74" marker-end="url(#ar)"/>
+    <text x="173" y="66" text-anchor="middle" class="sm tm">SQL</text>
+    <rect class="box-a" x="200" y="34" width="420" height="82" rx="10"/>
+    <text x="216" y="54" class="sm b">PostgreSQL</text>
+    <rect class="box" x="216" y="64" width="170" height="38" rx="6"/>
+    <text x="301" y="88" text-anchor="middle" class="sm">products 테이블</text>
+    <rect class="box-ok" x="430" y="64" width="174" height="38" rx="6"/>
+    <text x="517" y="88" text-anchor="middle" class="sm">GIN 인덱스</text>
+    <path class="ln-ok" d="M386,83 L428,83" marker-end="url(#ar)"/>
+    <text x="408" y="56" text-anchor="middle" class="sm tok">같은 트랜잭션</text>
+    <text x="640" y="68" class="sm b tok">COMMIT 하면 바로 검색된다</text>
+    <text x="640" y="90" class="sm tm">동기화 단계가 없다</text>
+
+    <!-- B. 별도 검색엔진 -->
+    <text x="20" y="160" class="sm b tv">B. 별도 검색엔진 (Elasticsearch · OpenSearch · Solr · Meilisearch · Typesense)</text>
+    <rect class="box" x="20" y="180" width="130" height="60" rx="8"/>
+    <text x="85" y="215" text-anchor="middle">애플리케이션</text>
+    <path class="ln" d="M150,210 L196,210" marker-end="url(#ar)"/>
+    <rect class="box-a" x="200" y="180" width="150" height="60" rx="8"/>
+    <text x="275" y="205" text-anchor="middle">원본 DB</text>
+    <text x="275" y="225" text-anchor="middle" class="sm tm">(진실 공급원)</text>
+    <path class="ln" d="M350,210 L396,210" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="400" y="180" width="170" height="60" rx="8"/>
+    <text x="485" y="205" text-anchor="middle">동기화</text>
+    <text x="485" y="225" text-anchor="middle" class="sm tm">CDC · 주기 배치</text>
+    <path class="ln" d="M570,210 L616,210" marker-end="url(#ar)"/>
+    <rect class="box-v" x="620" y="180" width="220" height="60" rx="8"/>
+    <text x="730" y="205" text-anchor="middle">검색엔진</text>
+    <text x="730" y="225" text-anchor="middle" class="sm tm">refresh 뒤에 보임 (ES 기본 1초)</text>
+    <path class="ln dash" d="M85,240 L85,276 L730,276 L730,244" marker-end="url(#ar)"/>
+    <text x="300" y="294" class="sm tm">이중 쓰기 — 앱이 DB 와 검색엔진에 각각 쓴다</text>
+    <text x="20" y="326" class="sm">검색엔진 쪽 색인: <tspan class="b">전체 색인</tspan>(처음 · 매핑 변경 때) + <tspan class="b">증분 색인</tspan>(바뀐 문서만). 원본과 사본 사이에는 늘 시차가 있다.</text>
+  </svg>
+  <figcaption>그림 9-1. A 는 테이블과 인덱스가 한 DB 안에서 함께 갱신된다. B 는 원본 DB 를 검색엔진으로 복사하는 길(동기화 또는 이중 쓰기)이 하나 더 있고, 검색엔진에 들어온 뒤에도 refresh 가 지나야 검색에 보인다.</figcaption>
+</figure>
+<p>
+  08장의 「PostgreSQL 에는 정기 색인이 없다」 절이 이 그림의 A 쪽 이야기다 (<a href="08-perf.html">08장</a>).
+  B 쪽은 색인을 언제 얼마나 다시 넣을지 정하는 일이 운영의 큰 부분이고, A 쪽은 그 대신 GIN 대기 목록 정리 · <code>ANALYZE</code> · <code>REINDEX</code> 같은 DB 정기 작업을 챙긴다.
+</p>
+
+<h2><span class="step-no">②</span>항목별 비교</h2>
+<p>한 표에 모두 넣으면 너무 넓어서 항목별로 나눴다. PostgreSQL 쪽 칸의 장 번호는 그 내용을 다룬 장이다.</p>
+
+<h3>2-1. 구조와 동기화</h3>
+<table>
+  <thead><tr><th>항목</th><th>PostgreSQL</th><th>전용 검색엔진</th></tr></thead>
+  <tbody>
+    <tr><td>검색하는 곳</td><td>DB 안의 인덱스 (GIN · pg_trgm · pg_bigm · PGroonga)</td><td>별도 프로세스 · 클러스터</td></tr>
+    <tr><td>데이터</td><td>테이블 그대로</td><td>원본 DB 에서 복사</td></tr>
+    <tr><td>동기화</td><td>없음 — INSERT/UPDATE 때 인덱스도 갱신 (04장)</td><td>이중 쓰기 · CDC · 주기 배치</td></tr>
+    <tr><td>처음 채우기 · 다시 만들기</td><td><code>CREATE INDEX</code> · <code>REINDEX</code> (<a href="08-perf.html">08장</a>)</td><td>전체 색인 + 증분 색인</td></tr>
+  </tbody>
+</table>
+<p>별도 검색엔진을 쓰면 동기화 방식을 하나 골라야 한다.</p>
+<table>
+  <thead><tr><th>방식</th><th>하는 일</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>이중 쓰기</td><td>앱이 DB 와 검색엔진에 각각 쓴다</td><td>한쪽만 실패하면 둘이 어긋날 수 있어 재시도 · 보정 작업이 필요해진다</td></tr>
+    <tr><td>CDC</td><td>DB 변경 로그를 읽어 검색엔진에 반영</td><td>Kafka 같은 파이프라인을 따로 운영</td></tr>
+    <tr><td>주기 배치</td><td>일정 간격으로 변경분을 가져와 색인</td><td>배치 주기만큼 늦게 보인다</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>CDC 의 예 — Debezium</strong>: PostgreSQL 논리 디코딩(logical decoding)으로 트랜잭션 로그를 읽는다. 출력 플러그인은 <code>pgoutput</code>(PG 10+ 내장) 또는 <code>decoderbufs</code>.
+    처음 시작할 때 일관된 스냅샷을 찍어 전체를 보낸 뒤(기본 <code>snapshot.mode</code> 는 <code>initial</code>), 기록해 둔 WAL 위치부터 이어서 변경을 보낸다. 스냅샷 도중 멈추면 다시 시작할 때 스냅샷을 처음부터 한다.
+    검색엔진까지는 보통 Kafka(Kafka Connect)를 거쳐 보내는 구성으로 알려져 있다.</li>
+  <li><strong>전체 재색인</strong>: Elasticsearch 는 기존 필드의 타입을 바꿀 수 없어서, 새 인덱스를 만들고 reindex 하라고 문서가 안내한다. 새 인덱스를 다 채운 뒤 alias 를 옮기는 방법이 흔히 쓰인다.</li>
+</ul>
+
+<h3>2-2. 색인 반영 — 쓴 뒤 언제 검색에 보이나</h3>
+<table>
+  <thead><tr><th>엔진</th><th>쓴 뒤 검색에 보이는 때</th><th>메모</th></tr></thead>
+  <tbody>
+    <tr><td>PostgreSQL</td><td>커밋 직후 (다른 세션도)</td><td>인덱스 갱신이 트랜잭션 안에 있다</td></tr>
+    <tr><td>ParadeDB pg_search</td><td>같은 트랜잭션 (자체 설명)</td><td>PostgreSQL 확장</td></tr>
+    <tr><td>Elasticsearch</td><td>refresh 뒤 — 기본 1초 (Serverless 5초)</td><td>쓰기 직후에는 안 보일 수 있다 (near-real-time)</td></tr>
+    <tr><td>OpenSearch</td><td>같은 refresh 방식, 기본 1초로 알려져 있다</td><td>Elasticsearch 7.10 에서 갈라져 나왔다</td></tr>
+    <tr><td>Solr</td><td>commit 설정에 따른다고 알려져 있다</td><td>soft / hard commit</td></tr>
+    <tr><td>Meilisearch</td><td>비동기 작업 큐가 처리한 뒤</td><td>응답의 task ID 로 완료를 따로 확인</td></tr>
+    <tr><td>Typesense</td><td>문서에서 지연 수치를 찾지 못했다</td><td>쓰기는 리더 노드로 전달</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Elasticsearch 의 기본값은 <code>index.refresh_interval</code> 1초다. 단 이 값을 직접 정하지 않았다면, 30초(<code>index.search.idle.after</code> 기본값) 동안 검색이 없던 샤드는 백그라운드 refresh 를 멈추고 다음 검색 때 refresh 한다. 조용하던 인덱스의 첫 검색은 더 늦을 수 있다.</li>
+  <li>쓰기 요청에 <code>refresh=true</code>(즉시 refresh — 작은 세그먼트가 생겨 비용이 늘어난다) 또는 <code>refresh=wait_for</code>(다음 refresh 까지 응답을 기다림)를 줄 수 있다. "쓰고 바로 보여야 하는" 요구를 엔진 쪽에서 맞추는 방법이고, 그만큼 쓰기 비용을 낸다.</li>
+  <li>PostgreSQL 의 GIN 은 <code>fastupdate</code>(기본 on)로 새 항목을 대기 목록에 모았다가 나중에 정리한다. 검색할 때 대기 목록도 함께 읽는 것으로 알려져 있어 결과가 늦게 보이지는 않는다. 대기 목록 정리는 <a href="08-perf.html">08장</a>의 정기 작업이다.</li>
+</ul>
+
+<h3>2-3. 관련도 — ts_rank 와 BM25</h3>
+<table>
+  <thead><tr><th>엔진</th><th>기본 점수</th><th>메모</th></tr></thead>
+  <tbody>
+    <tr><td>PostgreSQL</td><td><code>ts_rank</code> · <code>ts_rank_cd</code> (<a href="05-ranking.html">05장</a>)</td><td>전체 통계(IDF)를 쓰지 않는다 — BM25 가 아니다</td></tr>
+    <tr><td>ParadeDB pg_search</td><td>BM25</td><td>검색 라이브러리 Tantivy 사용</td></tr>
+    <tr><td>Elasticsearch</td><td>BM25 (<code>k1</code> 1.2, <code>b</code> 0.75)</td><td>필드 부스트 · <code>function_score</code> 로 점수 가공이 가능한 것으로 알려져 있다</td></tr>
+    <tr><td>OpenSearch · Solr</td><td>BM25 로 알려져 있다</td><td>둘 다 Lucene 기반</td></tr>
+    <tr><td>Meilisearch</td><td>순위 규칙(ranking rules) 순서로 정하는 것으로 알려져 있다</td><td>—</td></tr>
+  </tbody>
+</table>
+<p>
+  한 줄로 줄이면 이렇다. <strong>ts_rank 는 "이 문서 안에서 검색어가 얼마나 자주(<code>ts_rank_cd</code> 는 얼마나 가까이) 나오나"만 본다. BM25 는 거기에 "그 단어가 전체 문서에서 얼마나 드문가(IDF)"와 "문서 길이"를 더한다.</strong>
+  PostgreSQL 문서도 순위 함수가 "전체 정보(global information)를 쓰지 않는다"고 적고 있다. 그래서 흔한 단어가 일치하든 드문 단어가 일치하든 같은 비중으로 계산된다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 300" role="img" aria-labelledby="fig92-t">
+    <title id="fig92-t">흔한 단어와 드문 단어가 일치할 때 ts_rank 와 BM25 의 점수 차이 개념도</title>
+    <text x="20" y="22" class="sm b">검색어: 무선 | 키보드 (둘 중 하나만 있어도 일치) — 가상의 예: 문서 1,000건</text>
+
+    <!-- 왼쪽: 단어가 얼마나 흔한가 -->
+    <text x="20" y="54" class="sm b">전체 문서 중 그 단어가 든 문서 수</text>
+    <text x="20" y="81" class="sm">무선</text>
+    <rect class="bar-warn" x="70" y="68" width="240" height="18" rx="3"/>
+    <text x="318" y="81" class="sm">400건 — 흔하다</text>
+    <text x="20" y="111" class="sm">키보드</text>
+    <rect class="bar-ok" x="70" y="98" width="6" height="18" rx="2"/>
+    <text x="84" y="111" class="sm">10건 — 드물다</text>
+    <rect class="box" x="20" y="140" width="380" height="40" rx="6"/>
+    <text x="34" y="165" class="sm">문서 A: "… <tspan class="b">무선</tspan> 마우스 …" — '무선' 1번</text>
+    <rect class="box" x="20" y="190" width="380" height="40" rx="6"/>
+    <text x="34" y="215" class="sm">문서 B: "… 기계식 <tspan class="b">키보드</tspan> …" — '키보드' 1번</text>
+
+    <!-- 오른쪽: 두 점수 -->
+    <text x="450" y="54" class="sm b ta">ts_rank — 문서 안의 빈도만 본다</text>
+    <text x="450" y="81" class="sm">A</text>
+    <rect class="bar-a" x="470" y="68" width="150" height="18" rx="3"/>
+    <text x="450" y="111" class="sm">B</text>
+    <rect class="bar-a" x="470" y="98" width="150" height="18" rx="3"/>
+    <text x="632" y="96" class="sm tm">A ≈ B (둘 다 1번 일치)</text>
+
+    <text x="450" y="160" class="sm b tv">BM25 — 드문 단어에 더 큰 점수 (IDF)</text>
+    <text x="450" y="187" class="sm">A</text>
+    <rect class="bar-v" x="470" y="174" width="60" height="18" rx="3"/>
+    <text x="450" y="217" class="sm">B</text>
+    <rect class="bar-v" x="470" y="204" width="220" height="18" rx="3"/>
+    <text x="700" y="217" class="sm tm">B &gt; A</text>
+
+    <text x="20" y="266" class="sm tm">막대 길이는 개념을 보여 주는 그림이며 실제 계산값이 아니다.</text>
+    <text x="20" y="286" class="sm tm">ts_rank 의 가중치(A~D)와 정규화 옵션은 문서 안의 정보만 쓴다 — 다른 문서에 그 단어가 얼마나 있는지는 모른다.</text>
+  </svg>
+  <figcaption>그림 9-2. 드문 단어 '키보드' 가 일치한 문서 B 를 BM25 는 더 위로 올리지만, ts_rank 는 A 와 B 를 거의 같게 본다.</figcaption>
+</figure>
+<ul>
+  <li>PostgreSQL 은 <code>setweight()</code> 로 제목=A, 본문=D 처럼 표시해 필드 가중을 흉내 낸다. 기본 가중치는 <code>{D, C, B, A}</code> = <code>{0.1, 0.2, 0.4, 1.0}</code>, 단계는 4개다 (<a href="05-ranking.html">05장</a>).</li>
+  <li>길이 정규화는 옵션(비트마스크)으로 고른다. 기본 0 은 문서 길이를 무시하고, 1 은 <code>1 + log(길이)</code>, 2 는 길이로 나눈다. <code>ts_rank_cd</code> 는 위치 정보가 필요해 <code>strip()</code> 한 tsvector 에서는 0 이 된다.</li>
+  <li>인기도·최신성 같은 점수는 <code>ORDER BY ts_rank(...) * 인기도</code> 처럼 SQL 식으로 직접 조합한다. 자유도는 높지만 전용 "함수 점수" 기능은 없다.</li>
+  <li>순위 계산은 일치한 모든 행의 tsvector 를 읽어야 해서, 일치 건수가 많으면 비싸다 (PostgreSQL 문서, <a href="08-perf.html">08장</a> 측정).</li>
+</ul>
+
+<h3>2-4. 한국어</h3>
+<table>
+  <thead><tr><th>엔진</th><th>한국어 처리</th><th>메모</th></tr></thead>
+  <tbody>
+    <tr><td>PostgreSQL 내장</td><td>형태소 구성이 없다. <code>simple</code> 은 공백 단위</td><td>Snowball 언어 목록(33개)에 korean 이 없다</td></tr>
+    <tr><td>PG + pg_bigm · PGroonga</td><td>2글자 조각(2-gram)으로 우회 (<a href="06-korean.html">06장</a>)</td><td>둘 다 PostgreSQL License</td></tr>
+    <tr><td>PG + textsearch_ko</td><td>mecab 기반 한국어 파서 (서드파티)</td><td>최근 커밋 2025-01-21, 릴리스 · 패키지 없음</td></tr>
+    <tr><td>ParadeDB pg_search</td><td>Lindera 토크나이저 (KoDic 사전)</td><td>버전마다 이름 · 문법이 달라 설치한 버전 문서를 따른다</td></tr>
+    <tr><td>Elasticsearch</td><td>Nori 플러그인 (mecab-ko-dic)</td><td>모든 노드에 설치하고 재시작</td></tr>
+    <tr><td>OpenSearch</td><td>Nori 플러그인</td><td>AWS 관리형은 패키지 연결 때 blue/green 배포</td></tr>
+    <tr><td>Solr</td><td>Nori (<code>KoreanTokenizer</code>)</td><td>사용자 사전 · 복합어 분해 옵션</td></tr>
+    <tr><td>Meilisearch</td><td>Lindera KO 사전으로 분절</td><td>토크나이저 Charabia</td></tr>
+    <tr><td>Typesense</td><td>CJK 분절 지원, 한국어 세부 설명 없음</td><td>정확도가 필요하면 직접 나눠 넣으라고 안내</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>PostgreSQL 에서 <code>'simple'</code> 구성을 쓰면 "검색엔진을" 과 "검색엔진" 이 다른 토큰이 된다 (<a href="04-fts.html">04장</a>·<a href="06-korean.html">06장</a>). 06장이 pg_bigm·PGroonga 로 이 문제를 우회한 이유다.</li>
+  <li>PGroonga 의 기본 토크나이저는 <code>TokenBigram</code>(ASCII 가 아닌 글자는 2글자 조각)이고, <code>TokenMecab</code> · <code>TokenNgram</code> 으로 바꿀 수 있다. 다만 TokenMecab 에 한국어 사전을 붙이는 공식 안내는 이번 조사에서 찾지 못했다.</li>
+  <li>Typesense 의 "CJK 분절 지원"이 한국어 형태소 분석과 같은 뜻은 아니라고 보는 편이 안전하다. 한국어는 띄어쓰기가 있지만 어절에 조사가 붙기 때문이다.</li>
+</ul>
+
+<h3>2-5. 기능</h3>
+<table>
+  <thead><tr><th>기능</th><th>PostgreSQL</th><th>전용 검색엔진</th></tr></thead>
+  <tbody>
+    <tr><td>오타 허용</td><td>pg_trgm 유사도 (<a href="03-trgm.html">03장</a>), levenshtein 로 "혹시 ○○?" (<a href="07-features.html">07장</a>) — 직접 구성</td><td>Meilisearch · Typesense 는 기본으로 켜져 있다. Elasticsearch · OpenSearch 는 fuzzy 쿼리로 켜는 방식으로 알려져 있다</td></tr>
+    <tr><td>동의어</td><td>synonym 사전 (<a href="07-features.html">07장</a>)</td><td>Meilisearch 는 synonyms 설정(양방향 · 단방향). ES 계열은 분석기의 synonym 필터로 알려져 있다</td></tr>
+    <tr><td>자동완성</td><td>단어 목록 MV + 앞부분 일치 B-tree, <code>:*</code> 접두어 (<a href="07-features.html">07장</a>)</td><td>ES 의 completion suggester, Meilisearch · Typesense 의 접두어 검색 기본 동작 등이 알려져 있다</td></tr>
+    <tr><td>패싯</td><td><code>GROUP BY</code> 건수 (<a href="07-features.html">07장</a>)</td><td>ES · OpenSearch 의 aggregations, Meilisearch · Typesense 의 facets 파라미터로 알려져 있다</td></tr>
+    <tr><td>하이라이트</td><td><code>ts_headline</code> (<a href="05-ranking.html">05장</a>)</td><td>대부분 응답에 하이라이트를 넣어 주는 것으로 알려져 있다</td></tr>
+    <tr><td>페이지네이션</td><td>OFFSET · keyset (<a href="07-features.html">07장</a>)</td><td>이번 조사 범위 밖</td></tr>
+    <tr><td>벡터 · 하이브리드</td><td>pgvector (HNSW · IVFFlat) + FTS, 결과 합치기는 SQL 로 직접</td><td>ES kNN + RRF, OpenSearch <code>hybrid</code> 쿼리, Meilisearch <code>hybrid</code>, Typesense 벡터 검색</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Meilisearch 의 오타 허용 기본값: 5글자 이상은 1타, 9글자 이상은 2타까지 허용하고 1~4글자는 허용하지 않는다. 데이터가 크고 여러 언어가 섞이면 엉뚱한 결과가 섞일 수 있다고 문서가 스스로 경고한다.</li>
+  <li>pgvector(0.8.7, 2026-11 기준)는 README 에서 PostgreSQL 전문 검색과 함께 하이브리드 검색을 하고 RRF 나 cross-encoder 로 결과를 합치라고 안내한다. 엔진이 합쳐 주는 대신 SQL 로 직접 쓴다.</li>
+  <li>Typesense 는 내장 임베딩 모델을 쓰면 모델 로딩에 RAM 이 2~6GB 더 든다고 안내한다.</li>
+</ul>
+
+<h3>2-6. 규모와 운영</h3>
+<table>
+  <thead><tr><th>엔진</th><th>늘리는 방식</th><th>운영 포인트</th></tr></thead>
+  <tbody>
+    <tr><td>PostgreSQL</td><td>쓰기는 프라이머리 1대, 읽기는 복제본(standby)으로 늘리는 것이 일반적이다. 쓰기 분산은 Citus 같은 확장이 필요하다</td><td>검색이 주 업무 쿼리와 같은 자원을 쓴다 (<a href="08-perf.html">08장</a>)</td></tr>
+    <tr><td>ES · OpenSearch · Solr</td><td>인덱스를 샤드로 나누고 레플리카를 둬 노드를 늘린다</td><td>JVM 힙 관리가 필요한 것으로 알려져 있다. ES 는 필드 타입 변경 = 재색인</td></tr>
+    <tr><td>Typesense</td><td>Raft 로 전체 데이터를 모든 노드에 복제. 1대 장애를 견디려면 최소 3대</td><td>검색 인덱스 전체를 메모리에 둔다 — 검색 필드 크기의 2~3배 RAM</td></tr>
+    <tr><td>Meilisearch</td><td>샤딩은 Enterprise Edition(v1.37+) 기능. Community 는 단일 인스턴스</td><td>복제 조건은 문서마다 설명이 조금 다르다 (2026-11 기준)</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>PostgreSQL 은 별도 클러스터 · 동기화 파이프라인이 없고, 백업 · 복제 · 모니터링을 기존 DB 운영 그대로 한다. 대신 tsvector 구성이나 사전을 바꾸면 컬럼 재계산 · <code>REINDEX</code> 가 필요한 점은 검색엔진의 재색인과 같다 (<a href="07-features.html">07장</a>·<a href="08-perf.html">08장</a>).</li>
+  <li>PGroonga · pg_bigm · pg_search 같은 확장은 관리형 DB 서비스마다 설치 가능 여부가 다를 수 있다. 쓰려는 서비스에서 먼저 확인한다.</li>
+  <li>PGroonga 문서는 "WAL 지원이 crash safe 를 뜻하지는 않는다"며, 인덱스 갱신 중 크래시가 나면 <code>REINDEX</code> 가 필요할 수 있다고 적는다. <code>pgroonga_crash_safer</code> 모듈이 있지만 쓰기 성능이 떨어진다.</li>
+  <li>검색엔진에서는 분석기(예: 한국어 사용자 사전)를 바꿔도 기존 문서에 반영하려면 재색인하는 것이 일반적이다.</li>
+</ul>
+
+<h3>2-7. 일관성과 조인</h3>
+<table>
+  <thead><tr><th>항목</th><th>PostgreSQL</th><th>전용 검색엔진</th></tr></thead>
+  <tbody>
+    <tr><td>원본과 일치</td><td>같은 DB — "검색엔진엔 있는데 DB 에선 지운 상품" 같은 어긋남이 구조적으로 없다</td><td>원본과 사본은 시차를 두고 맞춰진다. 지연 · 실패를 찾아 보정하는 장치가 필요하다</td></tr>
+    <tr><td>조인</td><td>검색 결과를 재고 · 가격 · 권한 테이블과 한 쿼리에서 <code>JOIN</code></td><td>비정규화한 문서를 저장한다. ES 의 <code>join</code> 필드는 문서가 "관계형 DB 의 조인처럼 쓰지 말라"고 경고한다</td></tr>
+    <tr><td>권한 필터</td><td><code>WHERE</code> · <code>JOIN</code> 으로 바로</td><td>권한 정보까지 복사하거나, 검색 뒤 DB 에서 다시 거르는 방법이 쓰인다</td></tr>
+  </tbody>
+</table>
+<p>DB 안이라고 무조건 안전한 것은 아니다. 위 2-6 의 PGroonga 크래시 경고처럼, 확장마다 보장하는 범위를 문서로 확인한다.</p>
+
+<h3>2-8. 라이선스 (2026-11 기준)</h3>
+<table>
+  <thead><tr><th>대상</th><th>라이선스 (2026-11 기준)</th></tr></thead>
+  <tbody>
+    <tr><td>PostgreSQL</td><td>PostgreSQL License (BSD · MIT 와 비슷, 바꿀 계획 없음을 명시)</td></tr>
+    <tr><td>pg_bigm · PGroonga</td><td>둘 다 PostgreSQL License</td></tr>
+    <tr><td>ParadeDB</td><td>Community 는 AGPL-3.0, Enterprise 는 상용</td></tr>
+    <tr><td>Elasticsearch</td><td>소스는 AGPLv3 · SSPL 1.0 · ELv2 중 선택. 기본 배포판은 ELv2</td></tr>
+    <tr><td>OpenSearch</td><td>Apache 2.0, Linux Foundation 산하</td></tr>
+    <tr><td>Solr</td><td>Apache 2.0</td></tr>
+    <tr><td>Meilisearch</td><td>MIT, 단 Enterprise Edition 부분은 BUSL-1.1</td></tr>
+    <tr><td>Typesense</td><td>서버 GPL-3.0, 클라이언트 라이브러리 Apache</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Elasticsearch</strong>: 2021년 7.11 부터 Apache 2.0 을 SSPL/ELv2 이중 라이선스로 바꿨다. 2024-08-29 에 AGPL 을 선택지로 추가한다고 발표했고, 8.16 무렵부터 적용됐다(FAQ 는 "8.16 GA 이전", 포럼 답변은 "8.16.0 부터"). AGPL 선택지는 소스 코드에 대한 것이고, Elastic 이 배포하는 기본 바이너리는 ELv2 다. 유료 기능(구독 등급)은 라이선스와 별개다.</li>
+  <li><strong>OpenSearch</strong>: 2024-09-16 에 Linux Foundation 이 OpenSearch Software Foundation 을 출범했다. 라이선스는 Apache 2.0 그대로다.</li>
+  <li><strong>Meilisearch</strong>: BUSL 기반 Enterprise Edition 은 2025-08 에 도입됐다(회사 블로그 기준).</li>
+</ul>
+<p class="callout warn">AGPL · GPL · BUSL · ELv2 는 수정 여부, 네트워크 서비스로 제공하는지 등에 따라 의무가 달라질 수 있다. 이 장은 법률 자문이 아니다 — 배포 · 서비스 형태에 맞는지 조직에서 확인한다.</p>
+
+<h2><span class="step-no">③</span>PostgreSQL 검색의 장점과 단점</h2>
+<p>장점마다 대가가 있고, 단점마다 대신 얻는 것이 있다. 서비스의 우선순위에 따라 같은 항목이 장점도 단점도 된다.</p>
+<h3>장점</h3>
+<ul>
+  <li><strong>인프라가 하나다.</strong> 별도 클러스터 · 동기화 파이프라인이 없고, 백업 · 복제 · 모니터링을 기존 DB 운영으로 한다.</li>
+  <li><strong>커밋하면 바로 검색된다.</strong> 원본과 인덱스가 어긋나지 않는다 (2-2, 2-7).</li>
+  <li><strong>SQL 한 쿼리로 검색 + 조인 · 권한 · 집계(패싯)</strong>를 처리한다 (<a href="07-features.html">07장</a>).</li>
+  <li><strong>라이선스가 관대하다.</strong> PostgreSQL License, pg_bigm · PGroonga 도 같다.</li>
+  <li><strong>벡터 검색도 같은 DB 에서</strong> pgvector 로 할 수 있다.</li>
+</ul>
+<h3>단점</h3>
+<ul>
+  <li><strong><code>ts_rank</code> 는 BM25 가 아니다.</strong> 전체 통계(IDF)가 없어 관련도를 다듬는 데 한계가 있다 (2-3). 대신 계산 규칙이 단순해 결과를 설명하기 쉽다.</li>
+  <li><strong>내장 한국어 형태소 분석이 없다.</strong> 2글자 조각 우회는 인덱스 크기(<a href="06-korean.html">06장</a> 2-7)를 감수하고, 원하지 않는 일치가 섞일 수 있는 것으로 알려져 있다. 서드파티 파서(textsearch_ko)는 릴리스 · 패키지가 없다.</li>
+  <li><strong>오타 허용 · 자동완성 · 하이라이트 · 패싯을 각각 SQL 로 조립한다.</strong> 기본 제공이 아니다. 대신 동작을 SQL 로 끝까지 들여다보고 바꿀 수 있다 (03·05·07장).</li>
+  <li><strong>쓰기는 프라이머리 1대가 기본이고, 검색이 주 업무와 같은 자원을 쓴다.</strong> 인프라가 하나라는 장점의 뒷면이다 (<a href="08-perf.html">08장</a>).</li>
+  <li><strong>확장 설치가 막힌 환경이 있을 수 있다.</strong> 관리형 DB 에서는 PGroonga · pg_bigm · pg_search 를 쓸 수 있는지 먼저 확인한다. PGroonga 는 크래시 때 <code>REINDEX</code> 가 필요할 수 있다고 문서가 경고한다.</li>
+  <li><strong>순위 계산은 일치 행 전부의 tsvector 를 읽는다.</strong> 일치 건수가 많은 검색어에서 느려진다 (<a href="08-perf.html">08장</a>).</li>
+</ul>
+
+<h2><span class="step-no">④</span>무엇을 고를까 — 체크리스트와 함께 쓰는 방법</h2>
+<figure class="fig">
+  <svg viewBox="0 0 860 430" role="img" aria-labelledby="fig93-t">
+    <title id="fig93-t">PostgreSQL 검색에서 출발해 전용 검색엔진을 검토할지 정하는 판단 흐름</title>
+    <text x="20" y="22" class="sm tm">전제: 쓰기 직후 바로 보여야 하거나 검색을 재고 · 권한과 조인해야 하면 PostgreSQL 쪽에 가점</text>
+
+    <rect class="box" x="20" y="40" width="430" height="56" rx="8"/>
+    <text x="36" y="63">① 한국어 형태소 분석(조사 분리 · 복합어) 품질이</text>
+    <text x="36" y="83">꼭 필요한가?</text>
+    <rect class="box-v" x="520" y="40" width="320" height="56" rx="8"/>
+    <text x="536" y="63" class="sm">Nori (ES · OpenSearch · Solr)</text>
+    <text x="536" y="83" class="sm">또는 pg_search 의 Lindera 검토</text>
+
+    <rect class="box" x="20" y="116" width="430" height="56" rx="8"/>
+    <text x="36" y="139">② BM25 수준의 관련도(IDF)나</text>
+    <text x="36" y="159">정교한 점수 조정이 필요한가?</text>
+    <rect class="box-v" x="520" y="116" width="320" height="56" rx="8"/>
+    <text x="536" y="139" class="sm">PostgreSQL 안의 BM25 (ParadeDB 방식)</text>
+    <text x="536" y="159" class="sm">또는 전용 검색엔진</text>
+
+    <rect class="box" x="20" y="192" width="430" height="56" rx="8"/>
+    <text x="36" y="215">③ 데이터 · 검색 부하가 DB 한 대로는 버겁거나</text>
+    <text x="36" y="235">검색이 주 업무 쿼리를 방해하는가?</text>
+    <rect class="box-v" x="520" y="192" width="320" height="56" rx="8"/>
+    <text x="536" y="215" class="sm">먼저 PostgreSQL 읽기 복제본</text>
+    <text x="536" y="235" class="sm">부족하면 PG + 검색엔진 (하이브리드)</text>
+
+    <rect class="box" x="20" y="268" width="430" height="56" rx="8"/>
+    <text x="36" y="291">④ 오타 허용 · 자동완성 · 패싯이 기본 제공되는 것이</text>
+    <text x="36" y="311">제품의 핵심인가?</text>
+    <rect class="box-v" x="520" y="268" width="320" height="56" rx="8"/>
+    <text x="536" y="291" class="sm">Meilisearch · Typesense 같은 엔진 검토</text>
+    <text x="536" y="311" class="sm">(PG 는 03 · 07장처럼 직접 구성)</text>
+
+    <rect class="box-ok" x="20" y="344" width="430" height="44" rx="8"/>
+    <text x="235" y="371" text-anchor="middle" class="b">모두 아니요 → PostgreSQL 검색으로 충분 (00~08장)</text>
+
+    <!-- 예 화살표 -->
+    <g>
+      <path class="ln" d="M450,68 L516,68" marker-end="url(#ar)"/>
+      <path class="ln" d="M450,144 L516,144" marker-end="url(#ar)"/>
+      <path class="ln" d="M450,220 L516,220" marker-end="url(#ar)"/>
+      <path class="ln" d="M450,296 L516,296" marker-end="url(#ar)"/>
+    </g>
+    <g class="sm tok">
+      <text x="483" y="62" text-anchor="middle">예</text>
+      <text x="483" y="138" text-anchor="middle">예</text>
+      <text x="483" y="214" text-anchor="middle">예</text>
+      <text x="483" y="290" text-anchor="middle">예</text>
+    </g>
+    <!-- 아니요 화살표 -->
+    <g>
+      <path class="ln" d="M235,96 L235,113" marker-end="url(#ar)"/>
+      <path class="ln" d="M235,172 L235,189" marker-end="url(#ar)"/>
+      <path class="ln" d="M235,248 L235,265" marker-end="url(#ar)"/>
+      <path class="ln" d="M235,324 L235,341" marker-end="url(#ar)"/>
+    </g>
+    <g class="sm tm">
+      <text x="245" y="109">아니요</text>
+      <text x="245" y="185">아니요</text>
+      <text x="245" y="261">아니요</text>
+      <text x="245" y="337">아니요</text>
+    </g>
+
+    <text x="20" y="414" class="sm tm">전용 엔진을 고르면 동기화 · 재색인 경로 · 운영 인력 · 라이선스도 함께 검토 (4-2 하이브리드)</text>
+  </svg>
+  <figcaption>그림 9-3. PostgreSQL 검색에서 출발해, 질문 하나라도 "예"면 오른쪽 선택지를 검토한다. 숫자 경계(몇 건부터 등)는 하드웨어 · 질의에 따라 크게 달라 일부러 넣지 않았다.</figcaption>
+</figure>
+
+<h3>4-1. 선택 체크리스트</h3>
+<ul>
+  <li>쓰기 직후 검색 결과에 반드시 보여야 하는가? → 예면 PostgreSQL 안의 검색, 또는 Elasticsearch 의 <code>refresh=wait_for</code> 비용을 감수</li>
+  <li>검색 결과를 권한 · 재고 · 가격 같은 업무 테이블과 조인해야 하는가? → 예면 PostgreSQL 쪽에 가점</li>
+  <li>한국어 형태소 분석이 품질 요구사항인가? → 예면 Nori(ES · OpenSearch · Solr), pg_search 의 Lindera, textsearch_ko 를 검토. 아니면 pg_bigm · PGroonga 2글자 조각으로 시작 (<a href="06-korean.html">06장</a>)</li>
+  <li>BM25 수준의 관련도가 필요한가? → <code>ts_rank</code> 에는 IDF 가 없다. 필요하면 전용 엔진 또는 ParadeDB</li>
+  <li>오타 허용 · 자동완성이 제품 핵심인가? → Meilisearch · Typesense 는 오타 허용이 기본. PostgreSQL 은 pg_trgm 등으로 직접 구성 (<a href="03-trgm.html">03장</a>·<a href="07-features.html">07장</a>)</li>
+  <li>데이터가 DB 한 대를 넘거나, 검색 부하가 주 업무를 방해하는가? → PostgreSQL 읽기 복제본 또는 전용 엔진 (<a href="08-perf.html">08장</a> 측정이 출발점)</li>
+  <li>팀이 검색 클러스터와 CDC 파이프라인을 계속 운영할 수 있는가? → 아니면 PostgreSQL 안의 검색 또는 관리형 서비스</li>
+  <li>쓰려는 관리형 DB 에서 필요한 확장(PGroonga · pg_bigm · pg_search)을 설치할 수 있는가?</li>
+  <li>라이선스(AGPL · GPL · BUSL · ELv2)가 배포 · 서비스 형태와 맞는가? (2-8)</li>
+</ul>
+
+<h3>4-2. 하이브리드 패턴 — PostgreSQL 을 원본으로, 검색엔진을 사본으로</h3>
+<p>둘 중 하나만 고를 필요는 없다. 아래는 공식 문서 하나에 근거한 것이 아니라 흔히 쓰이는 방식이다.</p>
+<ol>
+  <li>PostgreSQL 이 단일 진실 공급원이다. 모든 쓰기는 PostgreSQL 로 한다.</li>
+  <li>검색엔진은 CDC(Debezium 등)나 변경분 배치로 채우는 <strong>파생 인덱스</strong>다.</li>
+  <li>검색엔진에서는 ID 목록만 받고, 화면에 보일 값 · 권한 · 재고는 PostgreSQL 에서 <code>WHERE id = ANY(...)</code> 로 다시 조회한다.</li>
+  <li>전체 재색인 경로(새 인덱스 생성 → 전체 적재 → alias 전환)를 처음부터 마련한다.</li>
+  <li>원본과 인덱스의 건수 비교 같은 정합성 점검 작업을 둔다.</li>
+</ol>
+<p>
+  <strong>옮길 때를 알리는 신호</strong>: 인덱스를 써도 검색이 느리고(<a href="08-perf.html">08장</a> 방식으로 측정), 쓰기가 많아 색인 비용이 주 업무를 방해하거나,
+  한국어 · 관련도 품질 요구를 2글자 조각과 <code>ts_rank</code> 로 맞추기 어려울 때다. 이때도 위 패턴처럼 PostgreSQL 을 원본으로 남겨 두면 되돌리기 쉽다.
+</p>
+<div class="callout">
+  <p><strong>중간 선택지 — PostgreSQL 안의 BM25 (ParadeDB 방식)</strong></p>
+  <p>ParadeDB 의 pg_search 는 PostgreSQL 확장으로 BM25 점수를 제공하고, 테이블 쓰기와 같은 트랜잭션에서 인덱스를 갱신해 "외부 검색엔진과 맞출 것이 없다"고 설명한다. 한국어는 Lindera(KoDic) 토크나이저를 쓴다.</p>
+  <p>구조는 A(DB 안), 점수는 전용 엔진 쪽에 가까운 선택이다. 다만 Community 는 AGPL-3.0 이고, 트랜잭션 보장은 소개 페이지의 설명만 확인했으며, Lindera 지원 언어 설명은 버전별 문서끼리 어긋난다. 쓰는 환경에서 설치할 수 있는지도 확인한다.</p>
+</div>
+
+<h2><span class="step-no">⑤</span>이 가이드에서 배운 것</h2>
+<ul>
+  <li><a href="00-setup.html">00. 환경 세팅</a> — Docker 로 PostgreSQL 18 과 샘플 데이터를 띄웠다.</li>
+  <li><a href="01-extensions.html">01. 검색 확장</a> — 검색에 쓰는 확장과 설정의 지도를 그렸다.</li>
+  <li><a href="02-like.html">02. LIKE / ILIKE</a> — 가장 단순한 검색과 B-tree 인덱스가 듣는 경우 · 안 듣는 경우.</li>
+  <li><a href="03-trgm.html">03. pg_trgm</a> — 3글자 조각으로 가운데 일치와 오타에 강한 유사도 검색.</li>
+  <li><a href="04-fts.html">04. 전문 검색(FTS)</a> — tsvector · tsquery · <code>@@</code> 와 GIN 인덱스.</li>
+  <li><a href="05-ranking.html">05. 순위와 하이라이트</a> — <code>ts_rank</code> 가중치와 <code>ts_headline</code>.</li>
+  <li><a href="06-korean.html">06. 한국어 검색</a> — 조사와 2글자 단어 문제를 pg_bigm · PGroonga 로.</li>
+  <li><a href="07-features.html">07. 실무 기능</a> — 자동완성 · 오타 교정 · 동의어 · 패싯 · 페이지네이션.</li>
+  <li><a href="08-perf.html">08. 성능과 운영</a> — 100만 건에서 인덱스 전/후, 정기 작업.</li>
+  <li>09. 이 장 — 전용 검색엔진과 비교하고, 내 서비스에 맞게 고르는 기준.</li>
+</ul>
+<p>정리하면, PostgreSQL 검색은 "DB 하나로, 커밋 즉시, SQL 로" 가 강점이고, 전용 검색엔진은 "관련도 · 언어 처리 · 검색 기능이 기본 제공, 따로 늘릴 수 있음" 이 강점이다. 데이터가 작을 때 PostgreSQL 로 시작해, 위 신호가 보일 때 하이브리드로 넓히는 길도 열려 있다.</p>
+
+<h3>참고 자료 (2026-11 확인)</h3>
+<ul>
+  <li><a href="https://www.postgresql.org/docs/current/textsearch-controls.html">https://www.postgresql.org/docs/current/textsearch-controls.html</a></li>
+  <li><a href="https://www.postgresql.org/docs/current/textsearch-dictionaries.html">https://www.postgresql.org/docs/current/textsearch-dictionaries.html</a></li>
+  <li><a href="https://www.postgresql.org/about/licence/">https://www.postgresql.org/about/licence/</a></li>
+  <li><a href="https://www.postgresql.org/about/newsarchive/">https://www.postgresql.org/about/newsarchive/</a></li>
+  <li><a href="https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules.html">https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules.html</a></li>
+  <li><a href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/refresh-parameter">https://www.elastic.co/docs/reference/elasticsearch/rest-apis/refresh-parameter</a></li>
+  <li><a href="https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity">https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity</a></li>
+  <li><a href="https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori">https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori</a></li>
+  <li><a href="https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/parent-join">https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/parent-join</a></li>
+  <li><a href="https://www.elastic.co/docs/manage-data/data-store/mapping/update-mappings-examples">https://www.elastic.co/docs/manage-data/data-store/mapping/update-mappings-examples</a></li>
+  <li><a href="https://www.elastic.co/pricing/faq/licensing">https://www.elastic.co/pricing/faq/licensing</a></li>
+  <li><a href="https://www.elastic.co/blog/elasticsearch-is-open-source-again">https://www.elastic.co/blog/elasticsearch-is-open-source-again</a></li>
+  <li><a href="https://docs.opensearch.org/latest/query-dsl/compound/hybrid/">https://docs.opensearch.org/latest/query-dsl/compound/hybrid/</a></li>
+  <li><a href="https://www.linuxfoundation.org/press/linux-foundation-announces-opensearch-software-foundation-to-foster-open-collaboration-in-search-and-analytics">https://www.linuxfoundation.org/press/linux-foundation-announces-opensearch-software-foundation-to-foster-open-collaboration-in-search-and-analytics</a></li>
+  <li><a href="https://solr.apache.org/guide/solr/latest/indexing-guide/language-analysis.html">https://solr.apache.org/guide/solr/latest/indexing-guide/language-analysis.html</a></li>
+  <li><a href="https://www.meilisearch.com/docs/learn/async/asynchronous_operations">https://www.meilisearch.com/docs/learn/async/asynchronous_operations</a></li>
+  <li><a href="https://www.meilisearch.com/docs/learn/relevancy/typo_tolerance_settings">https://www.meilisearch.com/docs/learn/relevancy/typo_tolerance_settings</a></li>
+  <li><a href="https://www.meilisearch.com/docs/resources/self_hosting/sharding/overview">https://www.meilisearch.com/docs/resources/self_hosting/sharding/overview</a></li>
+  <li><a href="https://typesense.org/docs/guide/high-availability.html">https://typesense.org/docs/guide/high-availability.html</a></li>
+  <li><a href="https://typesense.org/docs/guide/system-requirements.html">https://typesense.org/docs/guide/system-requirements.html</a></li>
+  <li><a href="https://typesense.org/docs/guide/locale.html">https://typesense.org/docs/guide/locale.html</a></li>
+  <li><a href="https://www.paradedb.com/docs/welcome/introduction">https://www.paradedb.com/docs/welcome/introduction</a></li>
+  <li><a href="https://github.com/paradedb/paradedb">https://github.com/paradedb/paradedb</a></li>
+  <li><a href="https://pgroonga.github.io/reference/streaming-replication.html">https://pgroonga.github.io/reference/streaming-replication.html</a></li>
+  <li><a href="https://github.com/pgbigm/pg_bigm">https://github.com/pgbigm/pg_bigm</a></li>
+  <li><a href="https://github.com/pgvector/pgvector">https://github.com/pgvector/pgvector</a></li>
+  <li><a href="https://debezium.io/documentation/reference/stable/connectors/postgresql.html">https://debezium.io/documentation/reference/stable/connectors/postgresql.html</a></li>
+  <li><a href="https://github.com/i0seph/textsearch_ko">https://github.com/i0seph/textsearch_ko</a></li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="08-perf.html">← 이전: 08. 성능과 운영</a>
+  <span class="disabled">다음 장 없음 (마지막 장)</span>
+</nav>
+</main>
+</body>
+</html>
