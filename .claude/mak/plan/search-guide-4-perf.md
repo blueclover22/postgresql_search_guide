@@ -1,6 +1,6 @@
 # P4 성능 — 100만 건 products_big, 08장 SQL·가이드, /bench 화면
 
-> Target: `db/chapters/08_perf.sql`(신규), `web/lib/bench.ts`(신규), `web/app/bench/page.tsx`(신규), `docs/guide/08-perf.html`(신규), `docs/guide/07-features.html`(다음 장 링크), `docs/guide/00-setup.html`·`01-extensions.html`(목차 카드), `web/app/page.tsx`, `README.md`
+> Target: `db/chapters/08_perf.sql`(신규), `web/lib/bench.ts`(신규), `web/app/bench/page.tsx`(신규), `docs/guide/08-perf.html`(신규), `docs/guide/09-compare.html`(신규, 사용자 요청 추가), `docs/guide/07-features.html`(다음 장 링크), `docs/guide/00-setup.html`·`01-extensions.html`(목차 카드), `web/app/page.tsx`, `README.md`
 > Related rules: `.claude/mak/plan/search-guide.md` (마스터 — 충돌 시 마스터 우선), `.claude/mak/plan/search-guide-3-features.md` §3.1 (공통 학습 화면 틀·미션 문구 규칙)
 > Date: 2026-11-27
 > Status: approved
@@ -139,12 +139,12 @@
 
 ### 4.1 수정 파일
 
-- `docs/guide/07-features.html`(다음 장), `docs/guide/00-setup.html`·`01-extensions.html`(목차 카드 08), `web/app/page.tsx`, `README.md`
+- `docs/guide/07-features.html`(다음 장), `docs/guide/00-setup.html`·`01-extensions.html`(목차 카드 07·08·09), `web/app/page.tsx`, `README.md`
 - `.claude/mak/plan/search-guide.md` §5.0 P4 상태
 
 ### 4.2 신규 파일
 
-- `db/chapters/08_perf.sql`, `web/lib/bench.ts`, `web/app/bench/page.tsx`, `docs/guide/08-perf.html`
+- `db/chapters/08_perf.sql`, `web/lib/bench.ts`, `web/app/bench/page.tsx`, `docs/guide/08-perf.html`, `docs/guide/09-compare.html`
 
 ---
 
@@ -158,7 +158,7 @@
 | 2 | bench 쿼리 모듈 + /bench | `tsc`·`pnpm lint`·`pnpm build` 통과. 7방식 각각 인덱스 사용/끔 측정이 응답한다. 15초 초과 쿼리는 중단 표시가 나고 화면은 정상이다. 미션 5개 ✅, `view=free` 동작. ego-browser 로 가로 넘침 0·라이트/다크 확인 | ✅ done |
 | 3 | 08장 가이드 (정기 색인 절 포함) + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 07→08 링크, 00·01 목차 카드, 홈·README 링크 | ✅ done |
 | 3b | 09장 비교 가이드 + 링크 | 조사 문서의 사실·출처와 일치, ego-browser 로 http·file:// 라이트/다크, 표 가로 넘침 0, 08→09 링크, 00·01 목차 카드, README | ✅ done |
-| 4 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0, 마스터 §5.0 P4 ✅ | ⬜ todo |
+| 4 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0, 마스터 §5.0 P4 ✅ | ✅ done |
 
 - 단계마다 검증한 뒤 커밋한다. push 는 별도 요청이 있을 때만 한다.
 
@@ -191,3 +191,11 @@
 - **미검증**: PGroonga 의 `&@~` 를 인덱스 없이 Seq Scan 할 때 `statement_timeout` 으로 깔끔하게 취소되는지. Step 2 에서 확인한다.
   - Step 1 확인 (psql): 5초·15초 모두 제때 "canceling statement due to statement timeout" 으로 취소되고 세션은 정상이다. 웹(pg Pool)에서의 동작은 Step 2 에서 확인한다.
   - **확인 (Step 2)**: 웹(pg Pool)에서도 SQLSTATE 57014 로 취소되고(DB 로그 "canceling statement due to statement timeout"), 화면은 "시간 초과(15초)" 와 인덱스 사용 결과를 정상으로 보여 준다. 요청 전체는 약 17초다. 이어지는 요청도 정상이다(연결 반환 확인). 한 번은 요청 전체가 12.9초로 15초보다 짧았다 — **추정**: Docker VM 시계 보정(DB 로그 시각과 호스트 시각 간격이 일정하지 않음).
+
+## 8. 리뷰 결과 (2026-11-27, mak:reviewer)
+
+- Critical 0 / Warning 1 / Info 3.
+- W1 (수정): §4 변경 범위·Target 에 `09-compare.html` 이 빠져 있었고, 목차 카드 표기도 틀렸다 → 반영했다.
+- I1 (그대로 둠): /bench 요청 하나가 연결을 최대 약 60초(문장 4개 × 15초) 잡을 수 있다. pg Pool 의 max 10 을 넘는 동시 요청이 와야 문제가 되고, 로컬 1인 학습 앱이라 대책은 넣지 않는다.
+- I2 (기록만): "PGroonga 파일 VACUUM 정리", "DO 안 SET LOCAL 미적용" 은 Step 1 실측 주석이다. 리뷰 때 다시 재현하지는 않았다.
+- I3 (그대로 둠): 08_perf.sql 의 INCLUDING ALL / EXCLUDING INDEXES 주석 표현.
