@@ -19,6 +19,9 @@ import {
   type TableInfo,
   type Target,
 } from "@/lib/queries";
+import { LearnBlock, LearnMore } from "@/app/_learn/learn-block";
+import { MissionCard, parseMission, type Mission } from "@/app/_learn/mission-card";
+import { parseView, ViewTabs } from "@/app/_learn/view-tabs";
 
 const MAX_QUERY_LENGTH = 100;
 
@@ -52,6 +55,46 @@ const RECOMMENDED: { q: string; mode: Mode; target: Target; point: string }[] = 
   { q: "무선 이어폰", mode: "fts_rank", target: "products", point: "두 단어가 모두 있는 상품 17건을 ts_rank 순으로, 찾은 단어는 강조. 인덱스가 있으면 Bitmap Index Scan." },
   { q: "이어펀", mode: "trgm", target: "products", point: "오타로 이어폰 상품을 찾지만 Seq Scan — trgm 인덱스는 name 에만 있어 description 과의 OR 조건은 인덱스를 못 탄다." },
   { q: "무선 이어폰", mode: "pgroonga", target: "products", point: "상품에도 06장 SQL 이 PGroonga 인덱스(products_pgroonga_idx)를 만든다 — Index Scan 으로 약 1 ms, score 가 나온다. 인덱스를 지우면 Seq Scan 약 1.7초·score 0." },
+];
+
+// 미션. 건수는 샘플 데이터(db/init) 기준으로 확인한 값이다
+const MISSIONS: Mission[] = [
+  {
+    task: "'검색' 을 ILIKE 로 글(articles)에서 검색해 보자.",
+    params: { q: "검색", mode: "ilike", target: "articles" },
+    look: "결과가 20건(최대 20건)으로 꽉 찬다 — 실제로 일치하는 글은 28건이고 LIMIT 20 까지만 가져온다.",
+    why: "ILIKE 는 '%검색%' 패턴이라 글자 일부만 같아도 찾는다. 검색은·검색을·검색엔진이 모두 걸려 건수가 많다.",
+  },
+  {
+    task: "같은 '검색' 을 FTS 로 검색해 보자.",
+    params: { q: "검색", mode: "fts", target: "articles" },
+    look: "28건 → 11건으로 줄어든다.",
+    why: "FTS 는 문서를 단어(lexeme) 목록으로 바꿔 단어가 정확히 같은 글만 찾는다. '검색은'·'검색엔진' 은 다른 단어라 빠진다.",
+  },
+  {
+    task: "조사를 붙인 '검색은' 을 FTS 로 검색해 보자.",
+    params: { q: "검색은", mode: "fts", target: "articles" },
+    look: "같은 FTS 인데 11건 → 2건이 된다.",
+    why: "simple 설정은 조사를 떼지 않아 '검색은' 이 통째로 한 단어다. 본문에 '검색은' 이 그대로 있는 글만 찾는다 (06장).",
+  },
+  {
+    task: "오타 '포스트그래스' 를 pg_trgm 으로 검색해 보자.",
+    params: { q: "포스트그래스", mode: "trgm", target: "articles" },
+    look: "오타인데도 3건을 찾는다 — 본문에 '포스트그레스' 가 있는 글까지 걸린다 (ILIKE 는 1건).",
+    why: "pg_trgm 은 문자열을 3글자 조각으로 잘라 겹치는 비율을 본다. 한 글자만 달라도 조각이 충분히 겹쳐 비슷한 단어로 찾는다 (문턱값 0.5).",
+  },
+  {
+    task: "'검색은' 을 pg_bigm 으로 검색해 보자.",
+    params: { q: "검색은", mode: "bigm", target: "articles" },
+    look: "2건 — 줄기 '검색' 으로 찾을 때(28건)와 달리 '검색은' 이 그대로 있는 글만 나온다.",
+    why: "pg_bigm 은 2글자 조각 인덱스로 평범한 LIKE '%검색어%' 를 처리한다. 글자 그대로의 부분 일치라 조사까지 넣으면 그 형태만 찾는다 — 조사 문제는 줄기만 넣어 피한다 (06장).",
+  },
+  {
+    task: "'검색' 으로 전체 방식 비교를 실행해 보자.",
+    params: { q: "검색", mode: "fts", target: "articles", compare: "1" },
+    look: "④ 방식 비교 표에서 FTS·FTS+순위는 11건, ILIKE·pg_trgm·pg_bigm·PGroonga 는 20건(상한)이다.",
+    why: "건수는 LIMIT 20 상한이라 20건은 '20건 이상' 으로 읽는다. 부분 일치·유사도 방식은 넓게, 단어 일치(FTS)는 좁게 찾는다 — 건수가 많다고 좋은 검색은 아니다.",
+  },
 ];
 
 // 방식 특징표 (02~06장 내용 요약)
@@ -159,6 +202,9 @@ function GuideLink({ mode }: { mode: Mode }) {
 
 type SearchParams = Awaited<PageProps<"/playground">["searchParams"]>;
 
+// 검색 후에도 화면(탭·미션)을 유지하려고 폼·링크에 함께 싣는 파라미터
+type Keep = Record<string, string>;
+
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? "";
 }
@@ -208,10 +254,14 @@ function formatCell(column: string, value: unknown) {
   return String(value);
 }
 
-function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target }) {
+function SearchForm({ q, mode, target, keep }: { q: string; mode: Mode; target: Target; keep: Keep }) {
   const field = "rounded border border-zinc-400 bg-white px-2 py-1 text-black dark:bg-zinc-900 dark:text-zinc-100";
   return (
     <form action="/playground" method="get" className="flex flex-wrap items-start gap-3">
+      {/* 미션 화면이면 m, 자유 검색이면 view=free 를 함께 보내 검색 후에도 화면이 유지된다 */}
+      {Object.entries(keep).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
       <label className="flex flex-col gap-1 text-sm">
         검색어
         <input name="q" defaultValue={q} maxLength={MAX_QUERY_LENGTH} className={`${field} w-64`} />
@@ -252,7 +302,7 @@ function SearchForm({ q, mode, target }: { q: string; mode: Mode; target: Target
   );
 }
 
-// 가이드 패널의 항목. 짧고 늘 볼 내용은 GuideSection, 긴 내용은 접히는 GuideDetails 로 둔다
+// 해설 항목 (주로 더 알아보기 안). 짧고 늘 볼 내용은 GuideSection, 긴 내용은 접히는 GuideDetails 로 둔다
 function GuideSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
@@ -289,64 +339,108 @@ function pgroongaWithoutIndex(mode: Mode, result: SearchResult): boolean {
   return mode === "pgroonga" && result.rows.length > 0 && result.rows.every((row) => row.score === 0);
 }
 
-function ResultView({ mode, def, q, result }: { mode: Mode; def: QueryDef; q: string; result: SearchResult }) {
+function ResultView({
+  mode,
+  def,
+  q,
+  result,
+  compact,
+}: {
+  mode: Mode;
+  def: QueryDef;
+  q: string;
+  result: SearchResult;
+  compact: boolean;
+}) {
   const sqlText = def.setup ? `${def.setup};\n\n${def.sql}` : def.sql;
   return (
-    <div className="space-y-6">
-      <h3 className="text-lg font-semibold">
-        상세 결과 — {MODE_LABELS[mode]} <GuideLink mode={mode} />
-      </h3>
-      <p className="text-sm">
-        결과 <strong>{result.rows.length}</strong>건 (최대 20건) · 실행 시간{" "}
-        <strong>{result.elapsedMs.toFixed(1)} ms</strong>
-      </p>
-      {pgroongaWithoutIndex(mode, result) && (
-        <p className="rounded border border-amber-500 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          score 모두 0 — PGroonga 인덱스 없이 Seq Scan
+    <>
+      <LearnBlock
+        number={1}
+        title={
+          <>
+            결과 — {MODE_LABELS[mode]} <GuideLink mode={mode} />
+          </>
+        }
+        summary={def.description}
+        detail="최대 20건 = SQL 끝의 LIMIT 20 — 실제로 일치하는 행이 더 많아도 20건까지만 가져온다."
+        compact={compact}
+        more={<ResultGuide mode={mode} result={result} />}
+      >
+        <p className="text-sm">
+          결과 <strong>{result.rows.length}</strong>건 (최대 20건) · 실행 시간{" "}
+          <strong>{result.elapsedMs.toFixed(1)} ms</strong>
         </p>
-      )}
+        {pgroongaWithoutIndex(mode, result) && (
+          <p className="rounded border border-amber-500 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            score 모두 0 — PGroonga 인덱스 없이 Seq Scan
+          </p>
+        )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr>
-              {result.columns.map((column) => (
-                <th key={column} className="border border-zinc-400 px-2 py-1 text-left font-mono">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((row, i) => (
-              <tr key={i}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr>
                 {result.columns.map((column) => (
-                  <td key={column} className="border border-zinc-400 px-2 py-1 align-top">
-                    {formatCell(column, row[column])}
-                  </td>
+                  <th key={column} className="border border-zinc-400 px-2 py-1 text-left font-mono">
+                    {column}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {result.rows.length === 0 && <p className="mt-2 text-sm">검색 결과 0건 — 가이드의 다음 할 일 참고</p>}
-      </div>
+            </thead>
+            <tbody>
+              {result.rows.map((row, i) => (
+                <tr key={i}>
+                  {result.columns.map((column) => (
+                    <td key={column} className="border border-zinc-400 px-2 py-1 align-top">
+                      {formatCell(column, row[column])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {result.rows.length === 0 && (
+          <p className="rounded border border-amber-500 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <strong>다음 할 일</strong> — 검색 결과가 없다. {EMPTY_HINTS[mode]} <strong>전체 방식 비교</strong> 를 눌러
+            결과가 있는 방식을 골라도 된다.
+          </p>
+        )}
+      </LearnBlock>
 
-      <section className="space-y-2">
-        <h3 className="text-lg font-semibold">실행한 SQL</h3>
+      <LearnBlock
+        number={2}
+        title="실행한 SQL"
+        summary={
+          <>
+            <code className="font-mono">$1</code> 은 검색어 자리다 — 입력값을 SQL 문자열에 이어 붙이지 않고 따로 보낸다
+            (파라미터 바인딩).
+          </>
+        }
+        detail="모든 쿼리는 읽기 전용 트랜잭션(BEGIN READ ONLY ... ROLLBACK) 안에서 실행한다."
+        compact={compact}
+        more={<SqlGuide def={def} />}
+      >
         <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
           {sqlText}
         </pre>
         <p className="font-mono text-xs">$1 = {JSON.stringify(q)}</p>
-      </section>
+      </LearnBlock>
 
-      <section className="space-y-2">
-        <h3 className="text-lg font-semibold">EXPLAIN (ANALYZE, BUFFERS)</h3>
+      <LearnBlock
+        number={3}
+        title="EXPLAIN (ANALYZE, BUFFERS)"
+        summary="PostgreSQL 이 이 쿼리를 어떻게 실행했는지(실행 계획)를 보여 준다."
+        detail="가장 안쪽 scan 줄이 Seq Scan 인지 Index / Bitmap Index Scan 인지, 어떤 인덱스 이름이 쓰였는지 먼저 본다."
+        compact={compact}
+        more={<ExplainGuide />}
+      >
         <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
           {result.plan}
         </pre>
-      </section>
-    </div>
+      </LearnBlock>
+    </>
   );
 }
 
@@ -359,7 +453,7 @@ function ResultGuide({ mode, result }: { mode: Mode; result: SearchResult }) {
       </p>
       {pgroongaWithoutIndex(mode, result) && (
         <p className="rounded border border-amber-500 bg-amber-50 p-2 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          score 가 모두 0 이다 — 이번 검색은 PGroonga 인덱스를 쓰지 않고 Seq Scan 으로 찾았다 (실행 결과의 EXPLAIN 확인).
+          score 가 모두 0 이다 — 이번 검색은 PGroonga 인덱스를 쓰지 않고 Seq Scan 으로 찾았다 (③ EXPLAIN 확인).
           06장 SQL 을 실행하면 articles_pgroonga_idx · products_pgroonga_idx 가
           만들어져 점수가 나온다.
         </p>
@@ -442,13 +536,13 @@ function Usage() {
     <GuideDetails title="이 화면 사용법" open>
       <p>
         같은 검색어를 6가지 검색 방식(ILIKE / pg_trgm / FTS / FTS+순위 / pg_bigm / PGroonga)으로 실행해 결과와 실행 계획을
-        비교하는 실습 화면이다. 실행 결과 영역에는 실행한 내용만, 이 가이드에는 그 내용을 읽는 법을 모았다.
+        비교하는 실습 화면이다. 각 블록에는 실행한 내용을, 블록 아래 더 알아보기에는 그 내용을 읽는 법을 모았다.
       </p>
       <ol className="list-decimal space-y-1 pl-6">
-        <li>실행 결과 영역의 추천 검색어를 누르거나 검색어를 직접 입력한다.</li>
+        <li>추천 검색어를 누르거나 검색어를 직접 입력한다.</li>
         <li>방식과 대상(글 / 상품)을 고른다.</li>
         <li>검색을 누른다 — 고른 방식 1개만 실행한다.</li>
-        <li>고른 방식의 상세 결과 → 실행한 SQL → EXPLAIN 순서로 읽는다.</li>
+        <li>고른 방식의 ① 결과 → ② 실행한 SQL → ③ EXPLAIN 순서로 읽는다.</li>
         <li>
           6방식을 나란히 보려면 <strong>전체 방식 비교</strong> 를 누른다 — 6방식을 모두 실행해 건수·시간·scan 을 한 표로
           보여 준다. <strong>비교표 숨기기</strong> 로 다시 끈다.
@@ -456,7 +550,7 @@ function Usage() {
       </ol>
       <p>
         준비: DB 가 실행 중이어야 한다 (저장소 루트에서 <code className="font-mono">docker compose up -d db</code>). 실행 계획은
-        현재 인덱스에 따라 달라진다 — 이 가이드의 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다. pg_bigm·PGroonga 방식은 두
+        현재 인덱스에 따라 달라진다 — ④ 블록의 대상 소개표에서 지금 있는 인덱스를 확인할 수 있다. pg_bigm·PGroonga 방식은 두
         확장이 들어 있는 P2 이미지가 필요하다 — 실행 실패가 나오면 {REBUILD_HINT}.
       </p>
       <details>
@@ -530,7 +624,7 @@ function RecommendedGuide({ q, mode, target }: { q: string; mode: Mode; target: 
   );
 }
 
-function Recommended({ q, mode, target }: { q: string; mode: Mode; target: Target }) {
+function Recommended({ q, mode, target, keep }: { q: string; mode: Mode; target: Target; keep: Keep }) {
   return (
     <section className="space-y-2">
       <h3 className="text-lg font-semibold">추천 검색어</h3>
@@ -540,7 +634,7 @@ function Recommended({ q, mode, target }: { q: string; mode: Mode; target: Targe
           return (
             <li key={`${item.q}-${item.mode}-${item.target}`}>
               <Link
-                href={{ pathname: "/playground", query: { q: item.q, mode: item.mode, target: item.target } }}
+                href={{ pathname: "/playground", query: { q: item.q, mode: item.mode, target: item.target, ...keep } }}
                 title={item.point}
                 className={`inline-block rounded border border-blue-600 px-2 py-0.5 text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950 ${active ? selected : ""}`}
               >
@@ -557,12 +651,24 @@ function Recommended({ q, mode, target }: { q: string; mode: Mode; target: Targe
   );
 }
 
-function RunCompare({ runs, mode, q, target }: { runs: ModeRun[]; mode: Mode; q: string; target: Target }) {
+function RunCompare({
+  runs,
+  mode,
+  q,
+  target,
+  keep,
+}: {
+  runs: ModeRun[];
+  mode: Mode;
+  q: string;
+  target: Target;
+  keep: Keep;
+}) {
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-lg font-semibold">방식 실행 비교 (같은 검색어·대상)</h3>
-        <Link href={{ pathname: "/playground", query: { q, mode, target } }} className={`${link} text-sm`}>
+        <Link href={{ pathname: "/playground", query: { q, mode, target, ...keep } }} className={`${link} text-sm`}>
           비교표 숨기기
         </Link>
       </div>
@@ -660,34 +766,42 @@ const FEATURE_ROWS: { label: string; key: keyof (typeof FEATURES)[Mode] }[] = [
 ];
 
 function FeatureTable({ mode }: { mode: Mode }) {
-  // 가이드 칸이 좁아 6열 표는 가로 스크롤이 생긴다 — 방식마다 카드 하나로 세로로 쌓는다
-  const ordered = [mode, ...MODES.filter((m) => m !== mode)];
+  const col = (m: Mode) => `${cell} ${m === mode ? selected : ""}`;
   return (
     <GuideDetails title="방식 특징표 (6방식)">
-      <p className={help}>지금 고른 방식이 맨 위(파란 카드)에 온다.</p>
-      <div className="space-y-3">
-        {ordered.map((m) => (
-          <div
-            key={m}
-            className={`rounded border border-zinc-400 p-3 ${m === mode ? selected : "bg-background"}`}
-          >
-            <p className="font-semibold">
-              {MODE_LABELS[m]} {m === mode && <span className={help}>(지금 방식)</span>}
-            </p>
-            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-              {FEATURE_ROWS.map((row) => (
-                <div key={row.key} className="contents">
-                  <dt className="whitespace-nowrap font-medium text-zinc-600 dark:text-zinc-400">{row.label}</dt>
-                  <dd>{FEATURES[m][row.key]}</dd>
-                </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className={cell}></th>
+              {MODES.map((m) => (
+                <th key={m} className={col(m)}>
+                  {MODE_LABELS[m]}
+                </th>
               ))}
-              <dt className="whitespace-nowrap font-medium text-zinc-600 dark:text-zinc-400">관련 장</dt>
-              <dd>
-                <GuideLink mode={m} />
-              </dd>
-            </dl>
-          </div>
-        ))}
+            </tr>
+          </thead>
+          <tbody>
+            {FEATURE_ROWS.map((row) => (
+              <tr key={row.key}>
+                <th className={`${cell} whitespace-nowrap`}>{row.label}</th>
+                {MODES.map((m) => (
+                  <td key={m} className={col(m)}>
+                    {FEATURES[m][row.key]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr>
+              <th className={`${cell} whitespace-nowrap`}>관련 장</th>
+              {MODES.map((m) => (
+                <td key={m} className={col(m)}>
+                  <GuideLink mode={m} />
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
       </div>
     </GuideDetails>
   );
@@ -821,27 +935,26 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
   // 허용 목록: "1" 일 때만 6방식 비교를 실행한다
   const compare = first(params.compare) === "1";
   const def = getQuery(mode, target);
+  // 허용 목록: view 는 "free" 만 자유 검색, m 은 1~미션 수 정수만 (그 외는 미션 1)
+  const view = parseView(first(params.view));
+  const free = view === "free";
+  const missionNumber = parseMission(first(params.m), MISSIONS.length);
+  // 폼과 링크가 함께 보내 검색 후에도 탭·미션이 유지된다
+  const keep: Keep = free ? { view: "free" } : { m: String(missionNumber) };
+  // 미션 실행 여부를 판단할 현재 파라미터 (compare 는 켜졌을 때만 넣는다)
+  const current: Keep = { q, mode, target, ...(compare ? { compare: "1" } : {}) };
 
-  let content;
+  let notice: ReactNode = null;
+  let runs: ModeRun[] | null = null;
   let run: ModeRun | null = null;
   if (q.length === 0) {
-    content = <p className="text-sm">검색어를 입력하거나 추천 검색어를 누르세요.</p>;
+    notice = <p className="text-sm">검색어를 입력하거나 추천 검색어를 누르세요.</p>;
   } else if (q.length > MAX_QUERY_LENGTH) {
-    content = <p className="text-sm">검색어는 {MAX_QUERY_LENGTH}자 이하로 입력하세요.</p>;
+    notice = <p className="text-sm">검색어는 {MAX_QUERY_LENGTH}자 이하로 입력하세요.</p>;
   } else {
     // 비교가 켜져 있으면 6방식을 모두 실행하고, 상세 결과는 선택한 방식의 실행 결과를 그대로 쓴다
-    const runs = compare ? await runAllModes(target, q) : null;
+    runs = compare ? await runAllModes(target, q) : null;
     run = runs ? runs.find((r) => r.mode === mode)! : await runSelectedMode(mode, def, q);
-    content = (
-      <>
-        {runs && <RunCompare runs={runs} mode={mode} q={q} target={target} />}
-        {run.result ? (
-          <ResultView mode={mode} def={run.def} q={q} result={run.result} />
-        ) : (
-          <ErrorBox message={run.error} rebuild={needsRebuild(mode, run.error)} />
-        )}
-      </>
-    );
   }
 
   let tableInfo: Record<Target, TableInfo> | null = null;
@@ -853,40 +966,23 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
-      <section
-        aria-labelledby="run-pane-title"
-        data-pane="run"
-        className="min-w-0 rounded-lg border border-zinc-300 bg-background dark:border-zinc-600"
-      >
-        <h2
-          id="run-pane-title"
-          className="rounded-t-lg border-b border-zinc-300 bg-zinc-100 px-4 py-2 text-base font-semibold dark:border-zinc-600 dark:bg-zinc-800"
-        >
-          실행 결과
-        </h2>
-        <div className="space-y-8 p-4">
-          {/* 추천 검색어(Link)로 이동하면 폼이 유지되므로, key 로 다시 만들어 defaultValue 를 새 값으로 채운다 */}
-          <SearchForm key={`${q}|${mode}|${target}`} q={q} mode={mode} target={target} />
-          <Recommended q={q} mode={mode} target={target} />
-          {content}
-        </div>
-      </section>
+    <div className="space-y-8">
+      <ViewTabs pathname="/playground" view={view} />
+      {!free && (
+        <MissionCard
+          missions={MISSIONS}
+          current={missionNumber}
+          params={current}
+          href={(query) => ({ pathname: "/playground", query })}
+        />
+      )}
 
-      <aside
-        aria-labelledby="guide-pane-title"
-        data-pane="guide"
-        className="min-w-0 rounded-lg border border-amber-300 bg-amber-50 text-sm dark:border-sky-800 dark:bg-slate-800 lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto"
-      >
-        <h2
-          id="guide-pane-title"
-          className="rounded-t-lg border-b border-amber-300 bg-amber-100 px-4 py-2 text-base font-semibold dark:border-sky-800 dark:bg-slate-700 lg:sticky lg:top-0 lg:z-[1]"
-        >
-          📘 가이드
-        </h2>
-        <div className="space-y-5 p-4">
-          <Usage />
-          {q.length === 0 && (
+      <section aria-label="검색" className="space-y-4">
+        {/* 추천 검색어(Link)로 이동하면 폼이 유지되므로, key 로 다시 만들어 defaultValue 를 새 값으로 채운다 */}
+        <SearchForm key={`${q}|${mode}|${target}`} q={q} mode={mode} target={target} keep={keep} />
+        <Recommended q={q} mode={mode} target={target} keep={keep} />
+        {free && q.length === 0 && (
+          <div className="text-sm">
             <GuideSection title="다음 할 일">
               <p>
                 처음이라면 추천 검색어에서 <strong>검색</strong> 과 <strong>검색은</strong> 을 차례로 눌러 결과 건수를 비교해
@@ -894,30 +990,52 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
                 최대 20건)가 어떻게 달라지는지도 함께 본다.
               </p>
             </GuideSection>
-          )}
-          {run?.result && run.result.rows.length === 0 && (
-            <GuideSection title="다음 할 일">
-              <p>
-                검색 결과가 없다. {EMPTY_HINTS[mode]} <strong>전체 방식 비교</strong> 를 눌러 결과가 있는 방식을 골라도 된다.
-              </p>
-            </GuideSection>
-          )}
+          </div>
+        )}
+        <LearnMore>
+          <Usage />
           <GuideSection title={`지금 방식 — ${MODE_LABELS[mode]}`}>
             <p>
               {def.description} <GuideLink mode={mode} />
             </p>
           </GuideSection>
-          {run?.result && <ResultGuide mode={mode} result={run.result} />}
           <FieldGuide />
           <RecommendedGuide q={q} mode={mode} target={target} />
-          <CompareGuide open={compare} />
-          <SqlGuide def={def} />
-          <ExplainGuide />
+        </LearnMore>
+      </section>
+
+      {notice}
+      {run &&
+        (run.result ? (
+          <ResultView mode={mode} def={run.def} q={q} result={run.result} compact={free} />
+        ) : (
+          <ErrorBox message={run.error} rebuild={needsRebuild(mode, run.error)} />
+        ))}
+
+      <LearnBlock
+        number={4}
+        title="방식 비교 · 특징표 · 대상 소개"
+        summary="같은 검색어를 6방식으로 모두 실행해 건수·시간·scan 을 한 표로 비교한다."
+        detail="건수는 LIMIT 20 상한이라 20건은 '20건 이상' 으로 읽는다. 건수가 많다고 좋은 검색은 아니다."
+        compact={free}
+        more={<CompareGuide open={compare} />}
+      >
+        {runs ? (
+          <RunCompare runs={runs} mode={mode} q={q} target={target} keep={keep} />
+        ) : (
+          <p className="text-sm">
+            폼의 <strong>전체 방식 비교</strong> 를 누르면 비교표가 여기 나온다.
+          </p>
+        )}
+        <div className="space-y-3 text-sm">
           <FeatureTable mode={mode} />
           {tableInfo ? <TargetTable info={tableInfo} target={target} /> : <ErrorBox message={tableError} />}
-          <ChapterLinks />
         </div>
-      </aside>
+      </LearnBlock>
+
+      <div className="text-sm">
+        <ChapterLinks />
+      </div>
     </div>
   );
 }
