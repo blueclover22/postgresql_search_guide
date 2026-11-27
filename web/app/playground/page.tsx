@@ -468,7 +468,7 @@ function Usage() {
             04장과 같은 인덱스를 다시 만든다). 06장은 articles 에 pg_bigm(title·body)·PGroonga 인덱스를, products 에 PGroonga 인덱스(products_pgroonga_idx)를
             만든다 (products 에 pg_bigm 인덱스는 만들지 않는다).
           </p>
-          <pre className="overflow-x-auto rounded bg-zinc-100 p-4 font-mono text-xs text-black dark:bg-zinc-900 dark:text-zinc-100">
+          <pre className="whitespace-pre-wrap rounded bg-zinc-100 p-4 font-mono text-xs text-black [overflow-wrap:anywhere] dark:bg-zinc-900 dark:text-zinc-100">
             {INDEX_COMMANDS}
           </pre>
           <p>
@@ -660,42 +660,34 @@ const FEATURE_ROWS: { label: string; key: keyof (typeof FEATURES)[Mode] }[] = [
 ];
 
 function FeatureTable({ mode }: { mode: Mode }) {
-  const col = (m: Mode) => `${cell} ${m === mode ? selected : ""}`;
+  // 가이드 칸이 좁아 6열 표는 가로 스크롤이 생긴다 — 방식마다 카드 하나로 세로로 쌓는다
+  const ordered = [mode, ...MODES.filter((m) => m !== mode)];
   return (
     <GuideDetails title="방식 특징표 (6방식)">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[56rem] border-collapse text-sm">
-          <thead>
-            <tr>
-              <th className={cell}></th>
-              {MODES.map((m) => (
-                <th key={m} className={col(m)}>
-                  {MODE_LABELS[m]}
-                </th>
+      <p className={help}>지금 고른 방식이 맨 위(파란 카드)에 온다.</p>
+      <div className="space-y-3">
+        {ordered.map((m) => (
+          <div
+            key={m}
+            className={`rounded border border-zinc-400 p-3 ${m === mode ? selected : "bg-background"}`}
+          >
+            <p className="font-semibold">
+              {MODE_LABELS[m]} {m === mode && <span className={help}>(지금 방식)</span>}
+            </p>
+            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              {FEATURE_ROWS.map((row) => (
+                <div key={row.key} className="contents">
+                  <dt className="whitespace-nowrap font-medium text-zinc-600 dark:text-zinc-400">{row.label}</dt>
+                  <dd>{FEATURES[m][row.key]}</dd>
+                </div>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {FEATURE_ROWS.map((row) => (
-              <tr key={row.key}>
-                <th className={`${cell} whitespace-nowrap`}>{row.label}</th>
-                {MODES.map((m) => (
-                  <td key={m} className={col(m)}>
-                    {FEATURES[m][row.key]}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            <tr>
-              <th className={`${cell} whitespace-nowrap`}>관련 장</th>
-              {MODES.map((m) => (
-                <td key={m} className={col(m)}>
-                  <GuideLink mode={m} />
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
+              <dt className="whitespace-nowrap font-medium text-zinc-600 dark:text-zinc-400">관련 장</dt>
+              <dd>
+                <GuideLink mode={m} />
+              </dd>
+            </dl>
+          </div>
+        ))}
       </div>
     </GuideDetails>
   );
@@ -713,7 +705,7 @@ function TargetTable({ info, target }: { info: Record<Target, TableInfo>; target
         건수와 인덱스는 지금 DB 에서 조회한 값이다 (count(*), pg_indexes). 장별 SQL 을 실행한 뒤 새로고침하면 바뀐다.
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
+        <table className="w-full border-collapse text-sm [overflow-wrap:anywhere]">
           <thead>
             <tr>
               <th className={cell}></th>
