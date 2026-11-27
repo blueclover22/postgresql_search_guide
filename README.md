@@ -48,13 +48,32 @@ docker compose up -d --build db
 docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql
 ```
 
+### 07장 (실무 기능) — 동의어 사전 파일
+
+07장의 동의어 기능은 이미지에 들어 있는 사전 파일 `docker/postgres/tsearch_data/ko_synonym.syn` 을 씁니다. 이 파일이 없던 이미지라면 먼저 다시 빌드합니다 (볼륨·데이터는 유지됩니다).
+사전 파일을 바꾼 뒤에도 이미지를 다시 빌드하고 07장 SQL 을 다시 실행해야 동의어용 컬럼(`search_vector_syn`)이 새 사전으로 다시 만들어집니다.
+
+```bash
+docker compose up -d --build db
+docker compose exec db psql -U search -d search_guide -f /chapters/07_features.sql
+```
+
 ## playground
 
 <http://localhost:3000/playground> 에서 같은 검색어를 ILIKE / pg_trgm / FTS / FTS+순위·하이라이트 / pg_bigm / PGroonga 6가지 방식과 글(articles 120건) / 상품(products 10,000건) 대상으로 바꿔 가며 실행할 수 있습니다. 결과와 함께 실행 SQL·파라미터, `EXPLAIN (ANALYZE, BUFFERS)` 결과, 실행 시간이 표시됩니다. pg_bigm·PGroonga 방식은 위 06장 이미지 재빌드와 06장 SQL 실행 후에 동작합니다.
 
+## 실무 기능 화면 (07장)
+
+07장 SQL 실행 후 상품(products) 대상으로 동작합니다. 화면마다 미션을 따라 하며 결과·SQL·EXPLAIN 을 확인합니다.
+
+- <http://localhost:3000/features/autocomplete> — 자동완성 (앞부분 일치 단어 후보, `/api/suggest`)
+- <http://localhost:3000/features/typo> — 오타 교정("혹시 ○○?")과 동의어(simple / ko_search 비교)
+- <http://localhost:3000/features/facets> — 패싯 (카테고리·브랜드별 건수와 필터)
+- <http://localhost:3000/features/pagination> — 페이지네이션 (OFFSET vs keyset)
+
 ## 챕터 로드맵
 
-> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어) 완료** — 00~06장과 playground(6방식)가 작성되어 있습니다. 07장부터는 이후 단계에서 추가됩니다.
+> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어)·P3(실무 기능) 작성** — 00~07장과 playground(6방식), 실무 기능 화면 4개가 작성되어 있습니다. 08장은 이후 단계에서 추가됩니다.
 
 | 장 | 주제 | 상태 |
 | :--- | :--- | :--- |
@@ -65,7 +84,7 @@ docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql
 | 04 | 전문 검색(FTS) 기초 | 작성됨 |
 | 05 | 랭킹과 하이라이트 | 작성됨 |
 | 06 | 한국어 검색 (`pg_bigm`, PGroonga) | 작성됨 |
-| 07 | 실무 기능 (자동완성·오타 교정·패싯·페이지네이션) | 예정 |
+| 07 | 실무 기능 (자동완성·오타 교정·동의어·패싯·페이지네이션) | 작성됨 |
 | 08 | 성능과 운영 | 예정 |
 
 ## 디렉터리 구조
@@ -76,9 +95,9 @@ docker compose exec db psql -U search -d search_guide -f /chapters/06_korean.sql
 ├── .env.example           # compose 용 환경변수 예시
 ├── docker/postgres/       # Postgres 커스텀 이미지 (Dockerfile — pg_bigm 소스 빌드, PGroonga)
 ├── db/init/               # 최초 기동 시 실행되는 SQL (확장, 테이블, 샘플 데이터)
-├── db/chapters/           # 장별 실습 SQL (01~06)
+├── db/chapters/           # 장별 실습 SQL (01~07)
 ├── docs/guide/            # 가이드 문서 (HTML + guide.css)
 └── web/                   # Next.js 앱
-    ├── app/               # 화면 (홈, /playground, /guide/[file] 원본 전달)
-    └── lib/               # DB 연결, 가이드 로더, playground 쿼리
+    ├── app/               # 화면 (홈, /playground, /features/*, /guide/[file] 원본 전달)
+    └── lib/               # DB 연결, 가이드 로더, playground·실무 기능 쿼리
 ```

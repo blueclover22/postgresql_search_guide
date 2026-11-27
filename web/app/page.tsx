@@ -100,6 +100,33 @@ export default function Home() {
             보자.
           </li>
         </ul>
+        <p>실무 기능 (07장) — 화면마다 미션을 따라 하며 배운다. 07장 SQL 을 먼저 실행해야 한다.</p>
+        <ul className="list-disc pl-6 text-sm">
+          <li>
+            <Link href="/features/autocomplete" className="text-blue-600 underline dark:text-blue-400">
+              자동완성
+            </Link>{" "}
+            — 글자를 칠 때마다 앞부분이 같은 단어 후보 10개를 많이 쓰인 순서로 보여 준다.
+          </li>
+          <li>
+            <Link href="/features/typo" className="text-blue-600 underline dark:text-blue-400">
+              오타 교정 · 동의어
+            </Link>{" "}
+            — 0건이면 ‘혹시 ○○?’ 를 제안하고, ‘랩탑’ 을 simple / ko_search(동의어 사전)로 나란히 검색한다.
+          </li>
+          <li>
+            <Link href="/features/facets" className="text-blue-600 underline dark:text-blue-400">
+              패싯
+            </Link>{" "}
+            — 검색 결과의 카테고리·브랜드별 건수를 보여 주고, 눌러서 필터를 건다.
+          </li>
+          <li>
+            <Link href="/features/pagination" className="text-blue-600 underline dark:text-blue-400">
+              페이지네이션
+            </Link>{" "}
+            — 같은 페이지를 OFFSET 과 keyset 으로 열어 읽은 행 수·시간·EXPLAIN 을 비교한다.
+          </li>
+        </ul>
       </section>
     </main>
   );

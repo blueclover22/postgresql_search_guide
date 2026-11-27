@@ -164,7 +164,7 @@
 | 2 | 이미지 + 07장 SQL | `docker compose up -d --build db` → healthy, 데이터 유지. `-v ON_ERROR_STOP=1` 2회 연속 성공. `to_tsvector('ko_search','랩탑')` = `'노트북'`. EXPLAIN 에 `product_terms` prefix 인덱스·keyset `(price,id)` 인덱스 사용 | ✅ done |
 | 3 | 쿼리 모듈 + `/api/suggest` | curl `/api/suggest?q=무` → JSON 후보·SQL·시간. 07장 SQL 전 상태 안내 메시지 확인(별도 DB 객체 DROP 없이 코드 경로 검토로 대체 가능) | ✅ done |
 | 4 | /features 4화면 | lint·build 통과. 각 페이지 200. ego-browser 로 화면별 미션 실행 결과 확인: 자동완성 후보, 노트븍→노트북 제안, 랩탑 동의어 건수 차이, 패싯 필터, OFFSET 50페이지와 keyset 시간·EXPLAIN | ✅ done |
-| 5 | 07장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 06→07 링크, 홈 목록 07장, 홈·README /features 링크 | ⬜ todo |
+| 5 | 07장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 06→07 링크, 홈 목록 07장, 홈·README /features 링크 | ✅ done |
 | 6 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0. 마스터 §5.0 P3 ✅ | ⬜ todo |
 
 - 단계마다 검증한 뒤 커밋한다. push 는 별도 요청이 있을 때만 한다.
