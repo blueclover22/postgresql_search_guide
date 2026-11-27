@@ -1,0 +1,23 @@
+services:
+  db:
+    build: ./docker/postgres
+    # 값은 루트 .env 에서 읽는다 (.env.example 참고). 없으면 아래 기본값 사용
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-search}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-search}
+      POSTGRES_DB: ${POSTGRES_DB:-search_guide}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PG 18+ 공식 이미지는 데이터 경로가 /var/lib/postgresql 이다
+      - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP 로 확인: 초기화 중 임시 서버는 소켓만 열기 때문에 init 스크립트 완료 전에는 healthy 가 되지 않는다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
