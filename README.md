@@ -28,6 +28,16 @@ pnpm dev
 
 가이드 안의 "playground 에서 해보기" 링크는 `http://localhost:3000/playground?...` 로 연결되므로 앱이 실행 중이어야 열립니다.
 
+### 팀 공유용 통합본
+
+`docs/postgresql-search-guide.html` 은 00~10장을 한 파일로 묶은 공유용 문서입니다. 스타일·스크립트·그림이 파일 안에 들어 있어 Docker·서버·인터넷 없이 열립니다. 실습 링크는 결과 설명과 `[로컬 앱]` 표시로 바뀌어 앱 없이도 읽을 수 있습니다.
+
+원본 가이드를 고친 뒤에는 저장소 루트에서 다시 만듭니다 (Node.js 만 필요).
+
+```bash
+node scripts/build-onefile.js docs/guide docs/postgresql-search-guide.html
+```
+
 ## 장별 실습 SQL
 
 `db/chapters/*.sql` 은 컨테이너의 `/chapters` 에 마운트되어 있습니다. 저장소 루트에서 실행합니다 (여러 번 실행해도 됩니다).
@@ -112,6 +122,8 @@ docker compose exec db psql -U search -d search_guide -f /chapters/08_perf.sql
 ├── db/init/               # 최초 기동 시 실행되는 SQL (확장, 테이블, 샘플 데이터)
 ├── db/chapters/           # 장별 실습 SQL (01~08)
 ├── docs/guide/            # 가이드 문서 (HTML + guide.css)
+├── docs/postgresql-search-guide.html  # 팀 공유용 통합본 (scripts/build-onefile.js 로 생성)
+├── scripts/build-onefile.js           # 가이드 00~10장 → 단독 HTML 한 파일
 └── web/                   # Next.js 앱
     ├── app/               # 화면 (홈, /playground, /features/*, /bench, /guide/[file] 원본 전달)
     └── lib/               # DB 연결, 가이드 로더, playground·실무 기능·성능 비교 쿼리
