@@ -121,7 +121,7 @@ P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) →
 | :-- | :--- | :--- | :--- |
 | 1 | P0 뼈대 | `docker compose up -d db` → healthy, `/` 에 PG 18.x·확장 목록 표시, `/guide/00-setup` 렌더링 | ✅ done |
 | 2 | P1 기본·FTS | `/playground` 에서 LIKE / trigram / FTS 방식별 결과 + 실행 SQL + EXPLAIN 표시 | ✅ done |
-| 3 | P2 한국어 | 한국어 샘플에서 확장별 검색 결과 차이 확인 가능 | ⬜ todo |
+| 3 | P2 한국어 | 한국어 샘플에서 확장별 검색 결과 차이 확인 가능 | ✅ done |
 | 4 | P3 실무 기능 | 자동완성·오타 교정·패싯·페이지네이션 데모 동작 | ⬜ todo |
 | 5 | P4 성능 | 100만 건 기준 인덱스 전/후 실행 시간 비교 표시 | ⬜ todo |
 
@@ -140,7 +140,7 @@ P0 뼈대 → P1 기본·FTS(00~05장 + /playground) → P2 한국어(06장) →
 ## 7. 가정 / 미검증 영역
 
 - **가정**: 스타일은 Next.js 기본 템플릿의 Tailwind CSS 사용, 별도 UI 라이브러리 없음.
-- **미검증**: `pg_bigm` 의 PG 18 빌드 호환 — P2 진입 시 확인.
+- **확인됨**: `pg_bigm` 1.2 의 PG 18 소스 빌드 동작 (P2, 멀티스테이지 Dockerfile).
 
 ---
 
