@@ -60,6 +60,8 @@ FROM articles WHERE search_vector @@ to_tsquery('simple', '노트북 | 랩탑') 
 \echo '== 4. 순위 쿼리의 실행 계획 (products 10,000건) =='
 -- 04장과 같은 인덱스를 지우고 시작한다 (05장만 따로 실행해도 비교가 되도록)
 DROP INDEX IF EXISTS products_search_vector_idx;
+-- 07장의 복합 GIN(search_vector, category)도 함께 지운다 (07장 SQL 을 다시 실행하면 복원)
+DROP INDEX IF EXISTS products_search_category_idx;
 
 -- 인덱스 없음: 모든 행에 @@ 를 검사 → Seq Scan, 이후 점수 순 정렬
 EXPLAIN ANALYZE

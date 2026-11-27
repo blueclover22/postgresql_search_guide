@@ -46,6 +46,8 @@ SELECT '랩탑'   AS q, count(*) FROM articles WHERE search_vector @@ to_tsquery
 
 \echo '== 6. 인덱스 없이 실행 계획 확인 (products 10,000건) =='
 DROP INDEX IF EXISTS products_search_vector_idx;
+-- 07장의 복합 GIN(search_vector, category)도 search_vector 검색에 쓰이므로 함께 지운다 (07장 SQL 을 다시 실행하면 복원)
+DROP INDEX IF EXISTS products_search_category_idx;
 
 EXPLAIN ANALYZE
 SELECT id, name FROM products WHERE search_vector @@ to_tsquery('simple', '이어폰');

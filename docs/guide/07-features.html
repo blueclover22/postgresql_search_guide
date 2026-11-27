@@ -457,6 +457,7 @@ docker compose ps                     # healthy 확인</code></pre>
   <p><strong>사전 파일(.syn)을 바꿨을 때</strong> — ① 이미지를 다시 빌드하고(<code>docker compose up -d --build db</code>) ② 07장 SQL 을 다시 실행한다.
   이미 저장된 <code>search_vector_syn</code> 값은 사전이 바뀌어도 저절로 바뀌지 않는다. 07장 SQL 의 7-3 절이 이 컬럼과 인덱스를 지우고 다시 만들어 새 사전으로 다시 계산한다.</p>
   <p><strong>상품이 바뀌었을 때</strong> — 자동완성 단어 목록은 <code>REFRESH MATERIALIZED VIEW product_terms;</code> 로 다시 계산한다.</p>
+  <p><strong>04·05장 SQL 을 다시 실행했을 때</strong> — 두 장의 "인덱스 없이" 구간이 07장의 복합 GIN(<code>products_search_category_idx</code>)도 지운다. 패싯 화면의 EXPLAIN 에서 이 인덱스를 보려면 07장 SQL 을 다시 실행한다.</p>
 </div>
 <p>실행 결과에서 볼 곳:</p>
 <pre class="out"><code> terms

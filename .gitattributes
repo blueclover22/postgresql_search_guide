@@ -1,0 +1,5 @@
+# DB 이미지·초기화에 들어가는 파일은 OS 와 관계없이 LF 로 체크아웃한다 (Windows autocrlf=true 대비)
+*.syn      text eol=lf
+*.sql      text eol=lf
+*.sh       text eol=lf
+Dockerfile text eol=lf

@@ -165,7 +165,7 @@
 | 3 | 쿼리 모듈 + `/api/suggest` | curl `/api/suggest?q=무` → JSON 후보·SQL·시간. 07장 SQL 전 상태 안내 메시지 확인(별도 DB 객체 DROP 없이 코드 경로 검토로 대체 가능) | ✅ done |
 | 4 | /features 4화면 | lint·build 통과. 각 페이지 200. ego-browser 로 화면별 미션 실행 결과 확인: 자동완성 후보, 노트븍→노트북 제안, 랩탑 동의어 건수 차이, 패싯 필터, OFFSET 50페이지와 keyset 시간·EXPLAIN | ✅ done |
 | 5 | 07장 가이드 + 링크 | ego-browser 로 http·file:// 그림·라이트/다크 확인. 06→07 링크, 홈 목록 07장, 홈·README /features 링크 | ✅ done |
-| 6 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0. 마스터 §5.0 P3 ✅ | ⬜ todo |
+| 6 | 리뷰 + 문서 갱신 | mak:reviewer Critical 0. 마스터 §5.0 P3 ✅ | ✅ done |
 
 - 단계마다 검증한 뒤 커밋한다. push 는 별도 요청이 있을 때만 한다.
 
@@ -190,3 +190,11 @@
 
 - **추정**: 한국어 단어는 `simple` 파서에서 `word` 토큰이므로 `word, asciiword` 매핑만으로 동의어가 적용된다. Step 2 에서 `ts_debug` 로 확인한다.
 - **미검증**: 데이터 1만 건에서는 패싯 복합 GIN(btree_gin)의 효과가 작을 수 있다. 그래도 EXPLAIN 에서 사용 여부를 보여 주고, 체감 효과는 P4 로 넘긴다.
+
+## 8. 리뷰 결과 (2026-11-27, mak:reviewer)
+
+- Critical 0 / Warning 2 / Info 3.
+- W1 (수정): 07장의 복합 GIN `products_search_category_idx` 가 04·05장 "인덱스 없이" 시연에서 search_vector 검색을 가로챘다 (Seq Scan 대신 Bitmap Index Scan). 04·05장 SQL 이 이 인덱스도 함께 지운다. 07장 가이드에 "07장 SQL 다시 실행으로 복원" 안내를 넣었다. 04→05→07 재실행 exit 0, 04장 Seq Scan 복원을 확인했다.
+- W2 (그대로 둠): 07장을 다시 실행하면 생성 컬럼 재추가로 1만 행을 다시 쓴다. 학습용 규모라 허용한다.
+- I1 (수정): 루트 `.gitattributes` 를 추가했다. `*.syn`·`*.sql`·`*.sh`·`Dockerfile` 은 LF 로 체크아웃한다 (Windows autocrlf=true 로 새로 clone 할 때를 대비).
+- I2 (기록만): `features.ts` `readOnly` 는 ROLLBACK 이 실패해도 연결을 풀에 반환한다. 기존 `runSearch` 와 같은 패턴이라 이번 범위에서는 고치지 않았다.
