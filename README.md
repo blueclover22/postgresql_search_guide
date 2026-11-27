@@ -58,6 +58,15 @@ docker compose up -d --build db
 docker compose exec db psql -U search -d search_guide -f /chapters/07_features.sql
 ```
 
+### 08장 (성능과 운영) — 100만 건, 처음 실행은 1~2분
+
+08장 SQL 은 상품 100만 건을 담은 별도 테이블 `products_big` 을 만들고, 인덱스 5개를 지웠다가 다시 만들며 인덱스 전/후 시간을 잽니다. 기존 `products`(1만 건)는 바뀌지 않습니다.
+처음 실행하면 데이터 생성·통계·인덱스 생성으로 **약 1~2분** 걸리고 **DB 가 약 1 GB 늘어납니다** (177 MB → 1,217 MB). 다시 실행하면 데이터 생성을 건너뛰고 인덱스만 다시 만들며, DB 크기는 그대로입니다.
+
+```bash
+docker compose exec db psql -U search -d search_guide -f /chapters/08_perf.sql
+```
+
 ## playground
 
 <http://localhost:3000/playground> 에서 같은 검색어를 ILIKE / pg_trgm / FTS / FTS+순위·하이라이트 / pg_bigm / PGroonga 6가지 방식과 글(articles 120건) / 상품(products 10,000건) 대상으로 바꿔 가며 실행할 수 있습니다. 결과와 함께 실행 SQL·파라미터, `EXPLAIN (ANALYZE, BUFFERS)` 결과, 실행 시간이 표시됩니다. pg_bigm·PGroonga 방식은 위 06장 이미지 재빌드와 06장 SQL 실행 후에 동작합니다.
@@ -71,9 +80,13 @@ docker compose exec db psql -U search -d search_guide -f /chapters/07_features.s
 - <http://localhost:3000/features/facets> — 패싯 (카테고리·브랜드별 건수와 필터)
 - <http://localhost:3000/features/pagination> — 페이지네이션 (OFFSET vs keyset)
 
+## 성능 비교 화면 (08장)
+
+<http://localhost:3000/bench> 에서 100만 건(`products_big`)을 대상으로 7가지 검색 방식을 "인덱스 사용 / 인덱스 끔" 두 번 실행해 시간·scan 방식·Buffers·건수를 비교합니다. 미션 5개와 자유 검색이 있고, 인덱스 끔 쪽은 15초(`statement_timeout`)를 넘으면 시간 초과로 표시됩니다. 08장 SQL 실행 후에 동작합니다.
+
 ## 챕터 로드맵
 
-> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어)·P3(실무 기능) 작성** — 00~07장과 playground(6방식), 실무 기능 화면 4개가 작성되어 있습니다. 08장은 이후 단계에서 추가됩니다.
+> 현재 상태: **P0(뼈대)·P1(기본·FTS)·P2(한국어)·P3(실무 기능)·P4(성능) 작성** — 00~08장과 playground(6방식), 실무 기능 화면 4개, 성능 비교 화면(/bench)이 작성되어 있습니다. 09장(검색엔진 비교)은 이후 단계에서 추가됩니다.
 
 | 장 | 주제 | 상태 |
 | :--- | :--- | :--- |
@@ -85,7 +98,8 @@ docker compose exec db psql -U search -d search_guide -f /chapters/07_features.s
 | 05 | 랭킹과 하이라이트 | 작성됨 |
 | 06 | 한국어 검색 (`pg_bigm`, PGroonga) | 작성됨 |
 | 07 | 실무 기능 (자동완성·오타 교정·동의어·패싯·페이지네이션) | 작성됨 |
-| 08 | 성능과 운영 | 예정 |
+| 08 | 성능과 운영 (100만 건 인덱스 전/후·생성 비용·순위 비용·정기 작업) | 작성됨 |
+| 09 | 검색엔진 비교와 선택 | 예정 |
 
 ## 디렉터리 구조
 
@@ -95,9 +109,9 @@ docker compose exec db psql -U search -d search_guide -f /chapters/07_features.s
 ├── .env.example           # compose 용 환경변수 예시
 ├── docker/postgres/       # Postgres 커스텀 이미지 (Dockerfile — pg_bigm 소스 빌드, PGroonga)
 ├── db/init/               # 최초 기동 시 실행되는 SQL (확장, 테이블, 샘플 데이터)
-├── db/chapters/           # 장별 실습 SQL (01~07)
+├── db/chapters/           # 장별 실습 SQL (01~08)
 ├── docs/guide/            # 가이드 문서 (HTML + guide.css)
 └── web/                   # Next.js 앱
-    ├── app/               # 화면 (홈, /playground, /features/*, /guide/[file] 원본 전달)
-    └── lib/               # DB 연결, 가이드 로더, playground·실무 기능 쿼리
+    ├── app/               # 화면 (홈, /playground, /features/*, /bench, /guide/[file] 원본 전달)
+    └── lib/               # DB 연결, 가이드 로더, playground·실무 기능·성능 비교 쿼리
 ```

@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08. 성능과 운영 — 100만 건 인덱스 전/후 · 생성 비용 · 순위 비용 · 정기 작업</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ar-head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+</svg>
+<main>
+<nav class="nav">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="07-features.html">← 이전: 07. 실무 기능</a>
+  <span class="disabled">다음: 09. 검색엔진 비교와 선택 (작성 예정)</span>
+</nav>
+
+<h1>08. 성능과 운영 — 100만 건 인덱스 전/후 · 생성 비용 · 순위 비용 · 정기 작업</h1>
+<p class="lead">
+  02~07장은 상품 1만 건으로 배웠다. 1만 건이면 인덱스가 없어도 몇 ms 안에 끝나서 인덱스의 효과가 잘 보이지 않는다.
+  이 장은 같은 생성기로 만든 <strong>상품 100만 건</strong>(<code>products_big</code>)에서 7가지 검색 방식을 <strong>인덱스 없이 / 인덱스로</strong> 재 보고,
+  인덱스를 만드는 시간과 크기, 많이 일치할 때 순위 정렬 비용, 운영할 때 할 일을 다룬다.
+</p>
+<p class="callout">이 장의 숫자는 모두 이 저장소의 Docker DB(PostgreSQL 18, CPU 32개, <code>shared_buffers</code> 128MB 기본값)에서 잰 값이다. <strong>시간은 실행마다 다르다</strong> — 그래서 범위(예: 96~118 ms)로 적었다. 다른 컴퓨터에서는 절대값이 달라지지만 방식 사이의 차이는 비슷한 모양으로 나온다 (추정).</p>
+
+<h2><span class="step-no">①</span>한눈에 보기 — 데이터가 100배면 Seq Scan 도 그만큼 읽는다</h2>
+<p>
+  인덱스가 없으면 PostgreSQL 은 테이블을 처음부터 끝까지 읽으며(Seq Scan) 행마다 조건을 확인한다.
+  읽는 양은 테이블 크기에 비례하므로, 1만 건에서 1.5 ms 이던 검색이 100만 건에서는 100 ms 안팎이 된다.
+  반대로 인덱스는 <strong>찾는 행 근처만</strong> 읽으므로 테이블이 커져도 시간이 거의 늘지 않는다 (아래 ②의 2-2).
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 370" role="img" aria-labelledby="fig81-t">
+    <title id="fig81-t">1만 건과 100만 건에서 Seq Scan 이 읽는 페이지 수와 시간 비교</title>
+    <text x="20" y="22" class="sm tm">같은 쿼리 · 인덱스 끔: <tspan class="mono">WHERE name LIKE '무선 이어폰 K-1%' LIMIT 20</tspan> — 막대 = 읽은 페이지(8KB), 1px ≈ 99 페이지</text>
+    <!-- 1만 건 -->
+    <text x="180" y="62" text-anchor="end" class="b">products</text>
+    <text x="180" y="80" text-anchor="end" class="sm tm">1만 건</text>
+    <rect class="bar-ok" x="190" y="50" width="10" height="24" rx="3"/>
+    <text x="210" y="67" class="sm"><tspan class="b">960 페이지</tspan> (7.5 MB) · 약 1.5~8 ms · 한 프로세스</text>
+    <!-- 100만 건 -->
+    <text x="180" y="136" text-anchor="end" class="b">products_big</text>
+    <text x="180" y="154" text-anchor="end" class="sm tm">100만 건</text>
+    <rect class="bar-ok" x="190" y="124" width="150" height="24" rx="3"/>
+    <rect class="bar-warn" x="340" y="124" width="450" height="24" rx="3"/>
+    <text x="190" y="170" class="sm"><tspan class="b">59,423 페이지</tspan> (464 MB) · 약 90~120 ms · 작업자 2개 + 본 프로세스 (Parallel Seq Scan)</text>
+    <!-- shared_buffers 경계 -->
+    <path class="ln dash" d="M355,108 L355,152"/>
+    <text x="361" y="116" class="sm tm">shared_buffers 128 MB 에 들어가는 양</text>
+    <!-- 범례 -->
+    <rect class="bar-ok" x="190" y="186" width="14" height="12" rx="2"/>
+    <text x="210" y="197" class="sm">hit — PostgreSQL 메모리에서 (약 14,900)</text>
+    <rect class="bar-warn" x="470" y="186" width="14" height="12" rx="2"/>
+    <text x="490" y="197" class="sm">read — 디스크·OS 캐시에서 (약 44,600)</text>
+    <!-- 세 가지 배수 -->
+    <rect class="box" x="20" y="220" width="260" height="76" rx="8"/>
+    <text x="150" y="246" text-anchor="middle" class="sm b">검사한 행</text>
+    <text x="150" y="272" text-anchor="middle" class="mono">10,000 → 1,000,000</text>
+    <text x="150" y="288" text-anchor="middle" class="sm tm">100배</text>
+    <rect class="box" x="300" y="220" width="260" height="76" rx="8"/>
+    <text x="430" y="246" text-anchor="middle" class="sm b">읽은 페이지</text>
+    <text x="430" y="272" text-anchor="middle" class="mono">960 → 59,423</text>
+    <text x="430" y="288" text-anchor="middle" class="sm tm">약 62배</text>
+    <rect class="box-warn" x="580" y="220" width="260" height="76" rx="8"/>
+    <text x="710" y="246" text-anchor="middle" class="sm b">시간</text>
+    <text x="710" y="272" text-anchor="middle" class="mono">1.5 ms → 약 100 ms</text>
+    <text x="710" y="288" text-anchor="middle" class="sm tm">CPU 3개로 나눠 읽어도 수십 배</text>
+    <text x="20" y="326" class="sm">LIMIT 20 이지만 일치하는 행이 10건뿐이라 20건을 채우지 못하고 테이블을 끝까지 읽는다.</text>
+    <text x="20" y="348" class="sm tm">1만 건 시간은 첫 실행(디스크에서 읽음) 약 8 ms, 다시 실행(메모리에 있음) 약 1.5 ms 다.</text>
+  </svg>
+  <figcaption>그림 8-1. 테이블이 커지면 Seq Scan 이 읽는 페이지도 그만큼 늘어난다. 464 MB 테이블은 128 MB 인 shared_buffers 에 다 들어가지 않아 대부분을 디스크(또는 OS 캐시)에서 읽는다. 페이지가 100배가 아니라 약 62배인 것은 products 에 07장의 <code>search_vector_syn</code> 열이 더 있어 행이 크기 때문이다 (추정).</figcaption>
+</figure>
+
+<h2><span class="step-no">②</span>절별 도식</h2>
+
+<h3>2-1. 100만 건 만들기 (8-1)</h3>
+<p>
+  <strong>하는 일</strong>: <code>products</code> 와 같은 구조의 별도 테이블 <code>products_big</code> 을 만들고, 같은 단어 배열·같은 시작값(<code>setseed(0.42)</code>)으로 100만 건을 넣는다.
+  그래서 앞 10,000건은 <code>products</code> 와 내용이 같다. 02~07장의 <code>products</code>(1만 건)와 숫자는 바뀌지 않는다.
+</p>
+<pre><code>-- 컬럼·identity·생성 컬럼(search_vector)은 복사하고, 인덱스는 빼고 기본 키만 둔다
+CREATE TABLE IF NOT EXISTS products_big (
+  LIKE products INCLUDING ALL EXCLUDING INDEXES,
+  PRIMARY KEY (id)
+);
+-- 07장 동의어 컬럼은 쓰지 않으므로 지운다 (남기면 07장 재실행이 실패한다)
+ALTER TABLE products_big DROP COLUMN IF EXISTS search_vector_syn;
+
+SELECT setseed(0.42);
+INSERT INTO products_big (name, description, category, brand, price)
+SELECT ... FROM generate_series(1, 1000000) AS g ...;   -- 약 11~14초
+
+-- 넣은 행을 "모두에게 보임" 으로 표시하고(VACUUM), 통계를 만든다(ANALYZE)
+VACUUM (ANALYZE) products_big;                           -- 약 30초</code></pre>
+<table>
+  <thead><tr><th>단계</th><th>실측</th></tr></thead>
+  <tbody>
+    <tr><td>INSERT 100만 건 (생성 컬럼 계산 포함)</td><td>약 11~14초</td></tr>
+    <tr><td><code>VACUUM (ANALYZE)</code></td><td>약 30초 — 대부분 description 열 통계 (2-5)</td></tr>
+    <tr><td>테이블(힙) / 기본 키</td><td>464 MB / 21 MB</td></tr>
+    <tr><td>08장 실행 후 DB 전체</td><td>177 MB → 1,217 MB (다시 실행해도 그대로)</td></tr>
+  </tbody>
+</table>
+<p>
+  <strong>왜 인덱스 없이 먼저 넣는가</strong>: 인덱스가 있으면 행을 하나 넣을 때마다 인덱스도 고쳐 써야 한다. 데이터를 다 넣은 뒤 인덱스를 한 번에 만드는 편이
+  보통 더 빠르다. 이 장은 "인덱스가 있는 상태로 100만 건 INSERT" 를 따로 재지는 않았다. 순서는 ③의 "대량 적재 순서" 에 정리했다.
+</p>
+<p class="callout">데이터는 <code>products_big</code> 이 <strong>비어 있을 때만</strong> 만든다. 08장 SQL 을 다시 실행하면 생성을 건너뛰고 인덱스만 지웠다가 다시 만든다.</p>
+
+<h3>2-2. 인덱스 전/후 — 방식별 시간 (8-2 · 8-4)</h3>
+<p>
+  <strong>하는 일</strong>: 8-2 에서 이 장의 인덱스 5개를 모두 지우고 7가지 방식의 대표 쿼리를 <code>EXPLAIN (ANALYZE, BUFFERS)</code> 로 잰다.
+  8-3 에서 인덱스를 만든 뒤 8-4 에서 같은 쿼리를 다시 잰다. 검색어는 일치하는 행이 10~48건뿐인 것으로 골랐다 —
+  일치가 많으면 Seq Scan 도 앞쪽에서 20건을 찾고 일찍 멈춰 인덱스의 효과가 가려지기 때문이다 (많이 일치하는 경우는 2-4).
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 440" role="img" aria-labelledby="fig82-t">
+    <title id="fig82-t">7가지 검색 방식의 인덱스 전후 실행 시간, 로그 축 막대</title>
+    <text x="20" y="22" class="sm tm">Execution Time · 로그 축(눈금 하나 = 10배) · 막대 끝은 두 번 잰 값의 가운데쯤</text>
+    <!-- 눈금 -->
+    <g class="sm tm">
+      <text x="170" y="44" text-anchor="middle">0.1ms</text>
+      <text x="260" y="44" text-anchor="middle">1ms</text>
+      <text x="350" y="44" text-anchor="middle">10ms</text>
+      <text x="440" y="44" text-anchor="middle">100ms</text>
+      <text x="530" y="44" text-anchor="middle">1초</text>
+      <text x="620" y="44" text-anchor="middle">10초</text>
+      <text x="710" y="44" text-anchor="middle">100초</text>
+    </g>
+    <g class="ln dash">
+      <path d="M170,50 L170,362"/><path d="M260,50 L260,362"/><path d="M350,50 L350,362"/>
+      <path d="M440,50 L440,362"/><path d="M530,50 L530,362"/><path d="M620,50 L620,362"/><path d="M710,50 L710,362"/>
+    </g>
+    <!-- /bench 15초 상한 -->
+    <path class="ln-bad dash" d="M636,50 L636,362"/>
+    <text x="636" y="378" text-anchor="middle" class="sm tbad">15초 (/bench 상한)</text>
+    <text x="850" y="44" text-anchor="end" class="sm b">빨라진 배수</text>
+
+    <!-- 1 LIKE 앞부분 -->
+    <text x="160" y="74" text-anchor="end" class="sm b">LIKE 앞부분</text>
+    <text x="160" y="89" text-anchor="end" class="sm tm">02장 · B-tree</text>
+    <rect class="bar-warn" x="170" y="60" width="273" height="14" rx="2"/><text x="449" y="72" class="sm">96~118 ms</text>
+    <rect class="bar-ok" x="170" y="77" width="18" height="14" rx="2"/><text x="194" y="89" class="sm">0.14~0.18 ms</text>
+    <text x="850" y="84" text-anchor="end" class="b tok">약 700배</text>
+    <!-- 2 ILIKE -->
+    <text x="160" y="118" text-anchor="end" class="sm b">ILIKE 부분 일치</text>
+    <text x="160" y="133" text-anchor="end" class="sm tm">02·03장 · trgm GIN</text>
+    <rect class="bar-warn" x="170" y="104" width="296" height="14" rx="2"/><text x="472" y="116" class="sm">189~202 ms</text>
+    <rect class="bar-ok" x="170" y="121" width="130" height="14" rx="2"/><text x="306" y="133" class="sm">2.7~2.9 ms</text>
+    <text x="850" y="128" text-anchor="end" class="b tok">약 70배</text>
+    <!-- 3 trgm -->
+    <text x="160" y="162" text-anchor="end" class="sm b">pg_trgm 유사도</text>
+    <text x="160" y="177" text-anchor="end" class="sm tm">03장 · trgm GIN</text>
+    <rect class="bar-warn" x="170" y="148" width="352" height="14" rx="2"/><text x="528" y="160" class="sm">760~863 ms</text>
+    <rect class="bar-ok" x="170" y="165" width="170" height="14" rx="2"/><text x="346" y="177" class="sm">7.0~8.5 ms</text>
+    <text x="850" y="172" text-anchor="end" class="b tok">약 100배</text>
+    <!-- 4 FTS -->
+    <text x="160" y="206" text-anchor="end" class="sm b">FTS</text>
+    <text x="160" y="221" text-anchor="end" class="sm tm">04장 · GIN</text>
+    <rect class="bar-warn" x="170" y="192" width="277" height="14" rx="2"/><text x="453" y="204" class="sm">119~120 ms</text>
+    <rect class="bar-ok" x="170" y="209" width="156" height="14" rx="2"/><text x="332" y="221" class="sm">5.3~5.4 ms</text>
+    <text x="850" y="216" text-anchor="end" class="b tok">약 22배</text>
+    <!-- 5 FTS + 순위 -->
+    <text x="160" y="250" text-anchor="end" class="sm b">FTS + 순위</text>
+    <text x="160" y="265" text-anchor="end" class="sm tm">05장 · GIN</text>
+    <rect class="bar-warn" x="170" y="236" width="277" height="14" rx="2"/><text x="453" y="248" class="sm">114~127 ms</text>
+    <rect class="bar-ok" x="170" y="253" width="151" height="14" rx="2"/><text x="327" y="265" class="sm">4.5~5.0 ms</text>
+    <text x="850" y="260" text-anchor="end" class="b tok">약 25배</text>
+    <!-- 6 pg_bigm -->
+    <text x="160" y="294" text-anchor="end" class="sm b">pg_bigm</text>
+    <text x="160" y="309" text-anchor="end" class="sm tm">06장 · bigm GIN</text>
+    <rect class="bar-warn" x="170" y="280" width="282" height="14" rx="2"/><text x="458" y="292" class="sm">131~142 ms</text>
+    <rect class="bar-ok" x="170" y="297" width="245" height="14" rx="2"/><text x="421" y="309" class="sm">51~54 ms</text>
+    <text x="850" y="304" text-anchor="end" class="b twarn">약 2.6배</text>
+    <!-- 7 PGroonga -->
+    <text x="160" y="338" text-anchor="end" class="sm b">PGroonga</text>
+    <text x="160" y="353" text-anchor="end" class="sm tm">06장 · PGroonga</text>
+    <rect class="bar-bad" x="170" y="324" width="508" height="14" rx="2"/><text x="684" y="336" class="sm b">43.9초</text>
+    <rect class="bar-ok" x="170" y="341" width="243" height="14" rx="2"/><text x="419" y="353" class="sm">49~51 ms</text>
+    <text x="850" y="348" text-anchor="end" class="b tok">약 900배</text>
+
+    <!-- 범례 -->
+    <rect class="bar-warn" x="20" y="396" width="14" height="12" rx="2"/>
+    <text x="40" y="407" class="sm">인덱스 없음 (Seq Scan)</text>
+    <rect class="bar-ok" x="220" y="396" width="14" height="12" rx="2"/>
+    <text x="240" y="407" class="sm">인덱스 사용 (Index Scan / Bitmap Index Scan)</text>
+    <text x="20" y="430" class="sm tm">PGroonga 의 43.9초는 스크립트 밖에서 한 번 잰 값이다 (스크립트는 5초에서 끊는다). 나머지는 08장 SQL 을 두 번 실행한 값이다.</text>
+  </svg>
+  <figcaption>그림 8-2. 같은 검색어를 인덱스 없이 / 인덱스로 잰 시간. 로그 축이라 막대 길이의 차이가 "몇 배" 를 나타낸다 — 눈금 한 칸이 10배다. 오른쪽 배수는 08장 SQL 주석의 값이다.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>방식</th><th>인덱스 없음</th><th>인덱스 사용</th><th>배수</th></tr></thead>
+  <tbody>
+    <tr><td>LIKE 앞부분</td><td>96~118 ms</td><td>0.14~0.18 ms</td><td>약 700배</td></tr>
+    <tr><td>ILIKE 부분 일치</td><td>189~202 ms</td><td>2.7~2.9 ms</td><td>약 70배</td></tr>
+    <tr><td>pg_trgm 유사도</td><td>760~863 ms</td><td>7.0~8.5 ms</td><td>약 100배</td></tr>
+    <tr><td>FTS</td><td>119~120 ms</td><td>5.3~5.4 ms</td><td>약 22배</td></tr>
+    <tr><td>FTS + 순위</td><td>114~127 ms</td><td>4.5~5.0 ms</td><td>약 25배</td></tr>
+    <tr><td>pg_bigm</td><td>131~142 ms</td><td>51~54 ms</td><td>약 2.6배</td></tr>
+    <tr><td>PGroonga</td><td>43.9초</td><td>49~51 ms</td><td>약 900배</td></tr>
+  </tbody>
+</table>
+<p><strong>숫자를 읽을 때 주의할 점</strong> — 표만 보면 "인덱스가 없어도 0.1초면 괜찮다" 로 보일 수 있다. 그렇게 빠른 데는 이유가 있다.</p>
+<ul>
+  <li><strong>Seq Scan 을 CPU 3개가 나눠 읽었다</strong> (Gather + Parallel Seq Scan, 작업자 2개 + 본 프로세스). 동시에 검색하는 사용자가 많으면 작업자를 나눠 받지 못해 더 느려진다 (추정).</li>
+  <li><strong>테이블 일부가 메모리에 있었다</strong>. 두 번째 실행부터는 OS 캐시에서 읽는 부분이 많다 (그림 8-1 의 hit·read). 디스크에서 처음 읽으면 더 느리다.</li>
+  <li><strong>행 하나의 비교가 싼 방식일수록 Seq Scan 도 덜 느리다</strong>. FTS 는 미리 저장한 <code>search_vector</code> 를 <code>@@</code> 로 비교만 하므로 약 120 ms, pg_trgm 유사도는 행마다 3글자 조각을 만들어 비교하므로 약 0.8초다. PGroonga 의 <code>&amp;@~</code> 는 인덱스 없이 행마다 계산하면 매우 비싸서 44초 가까이 걸린다 — 인덱스 없이는 사실상 쓸 수 없는 방식이다.</li>
+  <li><strong>pg_bigm 은 약 2.6배뿐이다</strong>. 검색어(<code>'하늘상사에서 만든 무선 이어폰 제품입니다. 배터리가'</code>)가 길어 2글자 조각이 많고, '에서'·'제품' 처럼 거의 모든 행에 있는 조각의 목록까지 읽어 맞춰 본다 (인덱스 페이지 약 3,800개 — 이유는 추정). 짧고 드문 검색어라면 차이가 더 커질 수 있다 (미측정).</li>
+</ul>
+<table>
+  <thead><tr><th>장점 (인덱스)</th><th>대가 (인덱스)</th></tr></thead>
+  <tbody>
+    <tr><td>일치가 적은 검색은 수십~수백 배 빠르다. 테이블이 커져도 시간이 거의 늘지 않는다</td><td>인덱스마다 디스크 공간과 생성 시간이 든다 (2-3)</td></tr>
+    <tr><td>동시 검색이 많아도 한 검색이 테이블 전체를 읽지 않는다</td><td>INSERT·UPDATE 마다 인덱스도 고쳐 써서 쓰기가 느려진다</td></tr>
+    <tr><td>PGroonga 처럼 행마다 계산이 비싼 방식을 쓸 수 있게 해 준다</td><td>방식에 맞는 인덱스가 따로 필요하다 — 이 장은 7방식에 인덱스 5개</td></tr>
+  </tbody>
+</table>
+<ul class="try">
+  <li>실습: <a href="http://localhost:3000/bench?q=%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0%20K-1&amp;method=like_prefix&amp;m=1">/bench 미션 1 · LIKE 앞부분 "무선 이어폰 K-1"</a> — 인덱스 사용 13페이지 vs 인덱스 끔 약 59,000 페이지.</li>
+  <li>실습: <a href="http://localhost:3000/bench?q=%EC%9D%B4%EC%96%B4%ED%8F%B0%20k-10&amp;method=ilike&amp;m=2">/bench 미션 2 · ILIKE "이어폰 k-10"</a> — trgm GIN 과 Parallel Seq Scan 비교. 같은 인덱스를 쓰는 유사도·pg_bigm 의 차이도 미션에 적혀 있다.</li>
+  <li>실습: <a href="http://localhost:3000/bench?q=%ED%95%98%EB%8A%98%EC%83%81%EC%82%AC%EC%97%90%EC%84%9C%20%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0%20%EC%BA%A0%ED%95%91%EC%9E%A5%EC%97%90%EC%84%9C&amp;method=fts&amp;m=3">/bench 미션 3 · FTS</a> 와 <a href="http://localhost:3000/bench?q=%ED%95%98%EB%8A%98%EC%83%81%EC%82%AC%EC%97%90%EC%84%9C%20%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0%20%EC%BA%A0%ED%95%91%EC%9E%A5%EC%97%90%EC%84%9C&amp;method=pgroonga&amp;m=5">미션 5 · PGroonga</a> — PGroonga 인덱스 끔은 15초에서 "시간 초과" 로 끝난다.</li>
+</ul>
+
+<h3>2-3. 인덱스 만들기 — 시간과 크기 (8-3)</h3>
+<p>
+  <strong>하는 일</strong>: 인덱스 5개를 만들며 <code>\timing</code> 으로 생성 시간을, <code>pg_relation_size</code> 로 크기를 잰다.
+  만들기 전에 이 세션에서만 <code>maintenance_work_mem</code> 을 64MB(기본값) → 512MB 로 올린다. 인덱스를 만들 때 정렬·단어 목록을 메모리에 모으는데,
+  메모리가 모자라면 여러 번 나눠 써야 해서 느려진다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 540" role="img" aria-labelledby="fig83-t">
+    <title id="fig83-t">products_big 인덱스 크기와 maintenance_work_mem 별 생성 시간</title>
+    <!-- 크기 -->
+    <text x="20" y="22" class="sm b ta">크기 — 막대 1px ≈ 0.83 MB</text>
+    <g class="sm">
+      <text x="180" y="47" text-anchor="end" class="tm">테이블(힙)</text>
+      <rect class="bar-m" x="190" y="34" width="557" height="18" rx="3"/><text x="755" y="47" class="tm">464 MB</text>
+      <text x="180" y="77" text-anchor="end" class="b">PGroonga</text>
+      <rect class="bar-v" x="190" y="64" width="468" height="18" rx="3"/><text x="666" y="77" class="b">390 MB (Groonga 파일)</text>
+      <text x="180" y="107" text-anchor="end">pg_bigm GIN</text>
+      <rect class="bar-a" x="190" y="94" width="72" height="18" rx="3"/><text x="270" y="107">60 MB</text>
+      <text x="180" y="137" text-anchor="end">B-tree (name)</text>
+      <rect class="bar-a" x="190" y="124" width="52" height="18" rx="3"/><text x="250" y="137">43 MB</text>
+      <text x="180" y="167" text-anchor="end">trgm GIN</text>
+      <rect class="bar-a" x="190" y="154" width="42" height="18" rx="3"/><text x="240" y="167">35 MB</text>
+      <text x="180" y="197" text-anchor="end">FTS GIN</text>
+      <rect class="bar-a" x="190" y="184" width="31" height="18" rx="3"/><text x="229" y="197">26 MB</text>
+      <text x="180" y="227" text-anchor="end" class="tm">기본 키</text>
+      <rect class="bar-m" x="190" y="214" width="25" height="18" rx="3"/><text x="223" y="227" class="tm">21 MB</text>
+    </g>
+    <path class="ln" d="M330,104 L330,196"/>
+    <text x="340" y="146" class="sm">검색 인덱스 4개 합계 <tspan class="b">164 MB</tspan></text>
+    <text x="340" y="164" class="sm tm">— PGroonga 하나가 이보다 크다</text>
+    <text x="20" y="260" class="sm">PGroonga 는 <tspan class="mono">pg_relation_size</tspan> 가 0 이다. 색인이 Groonga 파일 5개에 따로 저장되어 그 파일 크기를 더했다.</text>
+    <text x="20" y="280" class="sm tm">내역: 색인할 값을 한 벌 더 저장한 배열 256 MB (추정) · 단어별 위치 목록 94 MB · 그 밖 40 MB</text>
+    <path class="ln dash" d="M14,298 L846,298"/>
+
+    <!-- 생성 시간 -->
+    <text x="20" y="322" class="sm b ta">생성 시간 — 막대 1초 = 90px</text>
+    <rect class="bar-warn" x="420" y="312" width="14" height="12" rx="2"/><text x="440" y="322" class="sm">maintenance_work_mem 64MB (기본값)</text>
+    <rect class="bar-ok" x="680" y="312" width="14" height="12" rx="2"/><text x="700" y="322" class="sm">512MB</text>
+    <g class="sm">
+      <text x="180" y="356" text-anchor="end">B-tree (name)</text>
+      <rect class="bar-warn" x="190" y="338" width="50" height="13" rx="2"/><text x="246" y="349">0.56초</text>
+      <rect class="bar-ok" x="190" y="353" width="46" height="13" rx="2"/><text x="242" y="364">0.51초</text>
+      <text x="180" y="392" text-anchor="end">trgm GIN</text>
+      <rect class="bar-warn" x="190" y="374" width="162" height="13" rx="2"/><text x="358" y="385">1.8초</text>
+      <rect class="bar-ok" x="190" y="389" width="108" height="13" rx="2"/><text x="304" y="400">1.2초</text>
+      <text x="180" y="428" text-anchor="end">FTS GIN</text>
+      <rect class="bar-warn" x="190" y="410" width="117" height="13" rx="2"/><text x="313" y="421">1.3초</text>
+      <rect class="bar-ok" x="190" y="425" width="81" height="13" rx="2"/><text x="277" y="436">0.9초</text>
+      <text x="180" y="464" text-anchor="end">pg_bigm GIN</text>
+      <rect class="bar-warn" x="190" y="446" width="594" height="13" rx="2"/><text x="790" y="457" class="b">6.6초</text>
+      <rect class="bar-ok" x="190" y="461" width="360" height="13" rx="2"/><text x="556" y="472" class="b tok">4.0초</text>
+      <text x="180" y="500" text-anchor="end">PGroonga</text>
+      <text x="196" y="493" class="tm">64MB 는 재지 않음</text>
+      <rect class="bar-ok" x="190" y="497" width="509" height="13" rx="2"/><text x="705" y="508">5.3~6.0초</text>
+    </g>
+    <text x="20" y="532" class="sm tm">GIN 은 단어 목록을 메모리에 모았다가 쓰므로 메모리를 늘린 효과가 크고, B-tree 는 64MB 안에서 정렬이 거의 끝나 차이가 작다.</text>
+  </svg>
+  <figcaption>그림 8-3. 위: 인덱스 크기 (테이블 464 MB 와 비교). 아래: 같은 인덱스를 maintenance_work_mem 64MB / 512MB 로 만든 시간 — 한 번씩 비교해 잰 값이고, 512MB 로 두 번 잰 값은 아래 표다.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>인덱스</th><th>크기</th><th>생성 (512MB, 두 번)</th></tr></thead>
+  <tbody>
+    <tr><td>B-tree <code>name text_pattern_ops</code></td><td>43 MB</td><td>0.50~0.51초</td></tr>
+    <tr><td>GIN <code>name gin_trgm_ops</code></td><td>35 MB</td><td>1.28~1.43초</td></tr>
+    <tr><td>GIN <code>search_vector</code></td><td>26 MB</td><td>1.02~1.14초</td></tr>
+    <tr><td>GIN <code>description gin_bigm_ops</code></td><td>60 MB</td><td>4.17~4.18초</td></tr>
+    <tr><td>PGroonga <code>ARRAY[name, description]</code></td><td>390 MB</td><td>5.3~6.0초</td></tr>
+  </tbody>
+</table>
+<pre><code>-- 이 세션에서만 올린다 (서버 설정은 그대로)
+SET maintenance_work_mem = '512MB';
+CREATE INDEX products_big_name_pattern_idx  ON products_big (name text_pattern_ops);
+CREATE INDEX products_big_name_trgm_idx     ON products_big USING gin (name gin_trgm_ops);
+CREATE INDEX products_big_search_vector_idx ON products_big USING gin (search_vector);
+CREATE INDEX products_big_desc_bigm_idx     ON products_big USING gin (description gin_bigm_ops);
+CREATE INDEX products_big_pgroonga_idx      ON products_big
+  USING pgroonga ((ARRAY[name, description]));
+RESET maintenance_work_mem;</code></pre>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td><code>maintenance_work_mem</code> 을 올리면 GIN 생성이 1.4~1.6배 빨라진다</td><td>인덱스를 동시에 여러 개 만들면 그만큼씩 메모리를 쓴다 — 서버 값을 크게 올릴 때는 메모리 여유를 따진다</td></tr>
+    <tr><td>PGroonga 하나로 조사·부분 일치·쿼리 문법을 처리한다</td><td>390 MB 로 테이블에 가까운 크기다. 디스크·백업 크기도 그만큼 늘어난다</td></tr>
+    <tr><td>B-tree 는 가장 작고 빠르게 만들어진다</td><td>앞부분 일치(<code>LIKE '…%'</code>)에만 쓸 수 있다</td></tr>
+  </tbody>
+</table>
+<p class="callout warn">PGroonga 는 <code>DROP INDEX</code> 때 Groonga 파일을 바로 지우지 않고, PGroonga 인덱스가 있는 테이블을 다음에 VACUUM 할 때 지운다. 그래서 08장 SQL 은 8-3 끝에 <code>VACUUM products_big;</code> 을 둔다 — 이것이 없으면 실행할 때마다 DB 가 약 390 MB 씩 늘었다.</p>
+
+<h3>2-4. 많이 일치할 때 — 순위 정렬 비용 (8-5)</h3>
+<p>
+  <strong>해결하는 문제</strong>: '무선' 은 상품명 형용사 20개 중 하나라 약 1/20, <strong>50,257건</strong>이 일치한다. 20건만 보여 주는데도 정렬 기준에 따라 시간이 수백 배 달라진다.
+</p>
+<p>
+  <strong>왜</strong>: <code>ORDER BY id LIMIT 20</code> 은 이미 정렬된 기본 키를 앞에서부터 따라가다 일치하는 행 20건을 찾으면 멈춘다.
+  <code>ORDER BY ts_rank DESC LIMIT 20</code> 은 어느 행의 점수가 가장 높은지 미리 알 수 없으므로, 일치한 5만 행을 <strong>모두 읽어 점수를 계산하고 정렬</strong>해야 한다.
+  인덱스는 "어느 행이 일치하는가" 만 빨리 알려 줄 뿐 이 비용은 줄이지 못한다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 420" role="img" aria-labelledby="fig84-t">
+    <title id="fig84-t">무선 50,257건 일치 시 id 순과 순위 순 LIMIT 20 의 처리 과정과 시간</title>
+    <!-- id 순 -->
+    <text x="20" y="22" class="sm b tok">ORDER BY id LIMIT 20 — 기본 키를 따라가다 멈춘다</text>
+    <rect class="box" x="20" y="34" width="190" height="50" rx="8"/>
+    <text x="115" y="56" text-anchor="middle" class="sm">기본 키 순서로 읽기</text>
+    <text x="115" y="74" text-anchor="middle" class="sm tm">id 1, 2, 3, …</text>
+    <path class="ln" d="M210,59 L238,59" marker-end="url(#ar)"/>
+    <rect class="box" x="244" y="34" width="230" height="50" rx="8"/>
+    <text x="359" y="56" text-anchor="middle" class="sm">'무선' 이 든 행만 담기</text>
+    <text x="359" y="74" text-anchor="middle" class="sm tm">약 580행을 보면 20건이 찬다</text>
+    <path class="ln-ok" d="M474,59 L502,59" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="508" y="34" width="180" height="50" rx="8"/>
+    <text x="598" y="64" text-anchor="middle" class="sm b">20건 — 여기서 멈춤</text>
+
+    <!-- 순위 순 -->
+    <text x="20" y="118" class="sm b twarn">ORDER BY ts_rank DESC LIMIT 20 — 일치한 행을 모두 계산한다</text>
+    <rect class="box-a" x="20" y="130" width="160" height="56" rx="8"/>
+    <text x="100" y="153" text-anchor="middle" class="sm">GIN 으로 일치 행 찾기</text>
+    <text x="100" y="173" text-anchor="middle" class="sm b">50,257행</text>
+    <path class="ln" d="M180,158 L204,158" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="210" y="130" width="200" height="56" rx="8"/>
+    <text x="310" y="153" text-anchor="middle" class="sm">행을 모두 읽기</text>
+    <text x="310" y="173" text-anchor="middle" class="sm b">약 34,500 / 59,423 페이지</text>
+    <path class="ln" d="M410,158 L434,158" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="440" y="130" width="170" height="56" rx="8"/>
+    <text x="525" y="153" text-anchor="middle" class="sm">ts_rank 계산</text>
+    <text x="525" y="173" text-anchor="middle" class="sm b">50,257번</text>
+    <path class="ln" d="M610,158 L634,158" marker-end="url(#ar)"/>
+    <rect class="box" x="640" y="130" width="200" height="56" rx="8"/>
+    <text x="740" y="153" text-anchor="middle" class="sm">top-N heapsort</text>
+    <text x="740" y="173" text-anchor="middle" class="sm b">상위 20건</text>
+
+    <!-- 시간 막대 -->
+    <path class="ln dash" d="M14,208 L846,208"/>
+    <text x="20" y="232" class="sm tm">시간 (선형 축, 막대 1px = 0.4 ms, 최소 4px)</text>
+    <g class="sm">
+      <text x="230" y="262" text-anchor="end">id 순 (기본 키 Index Scan)</text>
+      <rect class="bar-ok" x="240" y="250" width="4" height="16" rx="2"/><text x="252" y="263" class="b tok">0.33~0.46 ms</text>
+      <text x="230" y="294" text-anchor="end">순위 없음 FTS (/bench)</text>
+      <rect class="bar-ok" x="240" y="282" width="4" height="16" rx="2"/><text x="252" y="295">약 0.6~0.7 ms — LIMIT 20 이 일찍 끝남</text>
+      <text x="230" y="326" text-anchor="end">순위 순 · 인덱스 사용</text>
+      <rect class="bar-warn" x="240" y="314" width="500" height="16" rx="2"/><text x="748" y="327" class="b">약 180~220 ms</text>
+      <text x="230" y="358" text-anchor="end">순위 순 · 인덱스 끔</text>
+      <rect class="bar-a" x="240" y="346" width="325" height="16" rx="2"/><text x="573" y="359">약 130 ms</text>
+    </g>
+    <text x="20" y="390" class="sm">인덱스 사용 쪽은 한 프로세스가 흩어진 페이지 3만여 개를 읽고, 인덱스 끔 쪽은 작업자 2개와 함께 테이블 전체를 나눠 읽는다.</text>
+    <text x="20" y="410" class="sm tm">순위 순 · 인덱스 사용은 08장 SQL 205~219 ms, /bench 180~210 ms 로 실행마다 다르다.</text>
+  </svg>
+  <figcaption>그림 8-4. '무선'(50,257건 일치)에서 20건을 고르는 비용. id 순은 앞에서 20건을 찾으면 끝나지만, 순위 순은 일치한 행 전부의 점수를 계산·정렬해야 한다. 이때는 인덱스를 꺼도(Parallel Seq Scan) 1.4~1.7배 더 빨랐다.</figcaption>
+</figure>
+<table>
+  <thead><tr><th></th><th>id 순 / 순위 없음</th><th>ts_rank 순</th></tr></thead>
+  <tbody>
+    <tr><td>장점</td><td>일치가 많아도 1ms 미만이다</td><td>관련도 높은 상품이 먼저 나온다 (05장)</td></tr>
+    <tr><td>대가</td><td>먼저 나오는 20건이 관련도와 상관없다</td><td>일치가 많을수록 비용이 늘고, 인덱스가 줄여 주지 못한다</td></tr>
+  </tbody>
+</table>
+<p>
+  <strong>인덱스를 껐는데 더 빠르다는 것</strong>은 "인덱스가 나쁘다" 는 뜻이 아니다. 일치가 35건인 2-2 의 FTS + 순위는 인덱스로 약 25배 빨랐다.
+  일치가 테이블 페이지의 절반 넘게 흩어져 있으면 인덱스로 골라 읽는 이득이 사라지고, 대신 여러 CPU 로 나눠 통째로 읽는 쪽이 빨라진다.
+  플래너는 통계(2-5)로 일치 건수를 추정해 둘 중 하나를 고른다 — 이 경우는 인덱스 쪽을 골랐고 실제로는 Seq Scan 이 더 빨랐다.
+</p>
+<p class="callout">일치가 많은 검색어에서 순위 비용을 줄이는 방법: 카테고리 같은 필터로 정렬 대상을 줄이거나(07장 패싯), 짧은 검색어는 순위 없이 보여 주거나, 순위 계산 대상을 앞쪽 일부로 제한한다.</p>
+<ul class="try">
+  <li>실습: <a href="http://localhost:3000/bench?q=%EB%AC%B4%EC%84%A0&amp;method=fts_rank&amp;m=4">/bench 미션 4 · FTS + 순위 "무선"</a> — 인덱스 사용이 약 180~210 ms, 인덱스 끔이 약 130 ms. 이어서 자유 검색에서 방식을 "전문 검색 (FTS)" 로 바꿔 같은 '무선' 을 재 보면 1ms 미만이다.</li>
+</ul>
+
+<h3>2-5. 운영 — 사용 통계, CONCURRENTLY, ANALYZE (8-6)</h3>
+<p>
+  <strong>인덱스 사용 통계</strong>: <code>pg_stat_user_indexes</code> 의 <code>idx_scan</code> 은 그 인덱스를 쓴 횟수다. 오래 운영했는데 0 인 인덱스는
+  쓰기만 느리게 하고 공간만 차지하므로 지울 후보다. 단, PGroonga 인덱스는 쓰였어도 <code>idx_scan</code> 이 0 이고 <code>idx_tup_read</code> 만 늘어난다 (이유는 추정: PGroonga 가 검색 횟수를 이 통계에 올리지 않는다).
+</p>
+<pre><code>SELECT indexrelname AS index_name, idx_scan, idx_tup_read,
+       pg_size_pretty(pg_relation_size(indexrelid)) AS size
+FROM pg_stat_user_indexes
+WHERE relname = 'products_big'
+ORDER BY indexrelname;</code></pre>
+<pre class="out"><code>           index_name           | idx_scan | idx_tup_read
+--------------------------------+----------+--------------
+ products_big_desc_bigm_idx     |        6 |        50427
+ products_big_name_pattern_idx  |       17 |        50437
+ products_big_pgroonga_idx      |        <span class="hl">0</span> |      <span class="hl">1000355</span>
+ products_big_search_vector_idx |       30 |       754380</code></pre>
+<p class="callout">위 값은 이 저장소에서 /bench 와 08장 SQL 을 여러 번 실행한 뒤의 예시다 (일부 행 생략). 횟수는 실행한 만큼 달라지고, 인덱스를 다시 만들면 0 부터 센다. 또 사용 횟수는 세션 안에 잠시 모았다가 넘기므로, 08장 SQL 은 조회 전에 <code>pg_stat_force_next_flush()</code> 를 부른다.</p>
+<p>
+  <strong>CREATE INDEX CONCURRENTLY</strong>: 보통의 <code>CREATE INDEX</code> 는 만드는 동안 테이블 쓰기(INSERT/UPDATE/DELETE)를 막는다.
+  <code>CONCURRENTLY</code> 는 쓰기를 막지 않는 대신 테이블을 두 번 훑고 진행 중인 트랜잭션을 기다려 더 오래 걸린다.
+  <strong>트랜잭션 블록(BEGIN … COMMIT) 안에서는 실행할 수 없다</strong> (실행하면 <code>CREATE INDEX CONCURRENTLY cannot run inside a transaction block</code>).
+</p>
+<pre><code>-- 08장 SQL 의 예시: 작은 인덱스(price)를 만들고 지운다 — 약 0.55~0.6초
+CREATE INDEX CONCURRENTLY products_big_price_idx ON products_big (price);
+-- 중간에 실패하면 INVALID 인덱스가 남는다. false 면 지우고 다시 만든다
+SELECT indexrelid::regclass, indisvalid FROM pg_index
+WHERE indexrelid = 'products_big_price_idx'::regclass;
+DROP INDEX CONCURRENTLY products_big_price_idx;</code></pre>
+<p>
+  <strong>ANALYZE 와 통계</strong>: 플래너는 <code>ANALYZE</code> 가 모은 통계(행 수 <code>reltuples</code>, 열의 값 분포 <code>n_distinct</code>·<code>most_common_vals</code>)로
+  "몇 건이 나올지" 추정해 Seq Scan 과 인덱스 중 하나를 고른다. <code>category = '건강'</code> 은 작업자 1개당 추정 약 5.5만~5.6만, 실제 약 44,600 (3개 합계 133,800)이었다 — 표본으로 만든 통계라 정확히 같지는 않다.
+  대량 INSERT·DELETE 직후에는 통계가 낡아 추정이 크게 틀릴 수 있으므로 직접 <code>ANALYZE</code> 한다.
+</p>
+<table>
+  <thead><tr><th>장점</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td><code>ANALYZE</code> 는 전체가 아니라 표본 30,000행만 읽는다</td><td>그래도 products_big 은 약 29초 — 그중 description 열이 28.5초다 (추정: 긴 한글 문장을 정렬 규칙 en_US.utf8 로 비교하는 비용)</td></tr>
+    <tr><td>조건에 쓰지 않는 열은 <code>SET STATISTICS 0</code> 으로 수집에서 뺄 수 있다</td><td>빼면 그 열 조건의 추정이 틀린다 — 이 장은 description 을 LIKE 로 찾으므로 그대로 둔다</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="step-no">③</span>PostgreSQL 에는 정기 색인이 없다 — 대신 필요한 정기 작업</h2>
+<p>
+  Elasticsearch 같은 별도 검색엔진은 DB 의 변경을 주기적으로(또는 변경 이벤트로) 가져와 색인하고, 색인이 반영된 뒤에야 검색에 보인다.
+  PostgreSQL 의 인덱스는 다르다. <strong>행을 쓰는 같은 트랜잭션 안에서 인덱스도 함께 고치므로</strong>, COMMIT 하면 다음 검색부터 바로 보인다.
+  "밤마다 다시 색인" 같은 작업이 필요 없는 대신, 쓰기마다 인덱스 비용을 낸다. 그리고 몇 가지 <strong>정기 작업</strong>은 여전히 필요하다.
+</p>
+<figure class="fig">
+  <svg viewBox="0 0 860 410" role="img" aria-labelledby="fig85-t">
+    <title id="fig85-t">PostgreSQL 실시간 색인과 별도 검색엔진의 정기·증분 색인 비교</title>
+    <!-- 왼쪽: PostgreSQL -->
+    <text x="210" y="22" text-anchor="middle" class="b tok">PostgreSQL — 실시간 색인</text>
+    <rect class="box" x="40" y="36" width="340" height="40" rx="8"/>
+    <text x="210" y="61" text-anchor="middle" class="sm">INSERT / UPDATE / DELETE</text>
+    <path class="ln" d="M210,76 L210,98" marker-end="url(#ar)"/>
+    <rect class="box-a" x="40" y="102" width="340" height="60" rx="8"/>
+    <text x="210" y="126" text-anchor="middle" class="sm">같은 트랜잭션에서 테이블 행과 인덱스를 함께 고친다</text>
+    <text x="210" y="148" text-anchor="middle" class="sm tm">B-tree · GIN · PGroonga</text>
+    <path class="ln" d="M210,162 L210,184" marker-end="url(#ar)"/>
+    <rect class="box" x="40" y="188" width="340" height="40" rx="8"/>
+    <text x="210" y="213" text-anchor="middle" class="sm b">COMMIT</text>
+    <path class="ln-ok" d="M210,228 L210,250" marker-end="url(#ar)"/>
+    <rect class="box-ok" x="40" y="254" width="340" height="40" rx="8"/>
+    <text x="210" y="279" text-anchor="middle" class="sm b">다음 검색부터 바로 보인다</text>
+
+    <!-- 오른쪽: 검색엔진 -->
+    <text x="650" y="22" text-anchor="middle" class="b twarn">별도 검색엔진 — 정기·증분 색인</text>
+    <rect class="box" x="480" y="36" width="340" height="40" rx="8"/>
+    <text x="650" y="61" text-anchor="middle" class="sm">DB 에 쓰고 COMMIT</text>
+    <path class="ln" d="M650,76 L650,98" marker-end="url(#ar)"/>
+    <rect class="box-v" x="480" y="102" width="340" height="60" rx="8"/>
+    <text x="650" y="126" text-anchor="middle" class="sm">동기화 — 배치 주기 또는 변경 이벤트로 가져온다</text>
+    <text x="650" y="148" text-anchor="middle" class="sm tm">전체 재색인 / 바뀐 것만 증분 색인</text>
+    <path class="ln" d="M650,162 L650,184" marker-end="url(#ar)"/>
+    <rect class="box" x="480" y="188" width="340" height="40" rx="8"/>
+    <text x="650" y="213" text-anchor="middle" class="sm">검색엔진이 색인하고 반영(refresh)</text>
+    <path class="ln" d="M650,228 L650,250" marker-end="url(#ar)"/>
+    <rect class="box-warn" x="480" y="254" width="340" height="40" rx="8"/>
+    <text x="650" y="279" text-anchor="middle" class="sm b">그 뒤에야 검색에 보인다</text>
+
+    <!-- 시간축 -->
+    <path class="ln" d="M40,346 L820,346" marker-end="url(#ar)"/>
+    <text x="820" y="370" text-anchor="end" class="sm tm">시간</text>
+    <path class="ln" d="M140,334 L140,358"/>
+    <text x="140" y="326" text-anchor="middle" class="sm b">COMMIT</text>
+    <circle class="box-ok" cx="140" cy="346" r="7"/>
+    <text x="140" y="378" text-anchor="middle" class="sm tok">PostgreSQL 검색에 보임</text>
+    <circle class="box-warn" cx="560" cy="346" r="7"/>
+    <text x="560" y="378" text-anchor="middle" class="sm twarn">검색엔진 검색에 보임</text>
+    <path class="ln dash" d="M152,336 L548,336"/>
+    <text x="350" y="328" text-anchor="middle" class="sm">지연 = 동기화 주기 + 반영 간격</text>
+    <text x="350" y="400" text-anchor="middle" class="sm tm">이 사이에는 DB 와 검색 결과가 다를 수 있다 (09장)</text>
+  </svg>
+  <figcaption>그림 8-5. PostgreSQL 은 쓰기와 색인이 한 트랜잭션이라 COMMIT 즉시 검색에 보인다. 별도 검색엔진은 동기화·반영을 거쳐 늦게 보이는 대신, DB 의 쓰기 경로에서 색인 비용을 뺀다. 지연 시간은 엔진과 설정마다 다르다.</figcaption>
+</figure>
+<p>아래 여섯 가지가 PostgreSQL 검색에서 "정기 색인" 대신 챙길 일이다.</p>
+
+<h3>3-1. GIN 대기 목록 — fastupdate · gin_pending_list_limit · gin_clean_pending_list</h3>
+<p>
+  GIN 인덱스(trgm·FTS·pg_bigm)는 행 하나에 단어가 여러 개라 바로 고치면 쓰기가 비싸다. 그래서 기본값 <code>fastupdate = on</code> 에서는
+  새 항목을 <strong>대기 목록(pending list)</strong>에 먼저 쌓고, 나중에 한꺼번에 본 인덱스로 옮긴다. 대기 목록의 항목도 검색에 쓰이므로 COMMIT 즉시 보이는 것은 그대로다.
+  옮기는 때는 ① 대기 목록이 <code>gin_pending_list_limit</code>(기본 <strong>4MB</strong>, 이 DB 에서 <code>SHOW</code> 로 확인)를 넘을 때, ② VACUUM·autovacuum·자동 ANALYZE 때, ③ <code>gin_clean_pending_list()</code> 를 부를 때다.
+</p>
+<pre><code>SHOW gin_pending_list_limit;                          -- 4MB
+-- 지금 대기 목록을 본 인덱스로 옮긴다 (옮긴 페이지 수를 돌려준다)
+SELECT gin_clean_pending_list('products_big_search_vector_idx');
+-- 인덱스별로 바꿀 수도 있다 (단위 kB)
+ALTER INDEX products_big_search_vector_idx SET (gin_pending_list_limit = 1024);
+ALTER INDEX products_big_search_vector_idx SET (fastupdate = off);</code></pre>
+<table>
+  <thead><tr><th>장점 (fastupdate on)</th><th>대가</th></tr></thead>
+  <tbody>
+    <tr><td>쓰기가 빠르다 — 단어마다 본 인덱스를 고치지 않고 대기 목록에 붙인다</td><td>검색이 대기 목록을 처음부터 훑어야 해서, 목록이 클수록 검색이 느려진다</td></tr>
+    <tr><td>옮기는 작업을 모아서 한 번에 한다</td><td>목록이 넘치는 순간의 INSERT 하나가 옮기는 비용을 떠안아 가끔 느리다</td></tr>
+  </tbody>
+</table>
+<p class="callout">검색 속도가 고르게 나와야 하면 <code>fastupdate = off</code> 또는 작은 <code>gin_pending_list_limit</code> 를, 쓰기가 몰리는 시간에는 기본값을 두고 한가할 때 <code>gin_clean_pending_list()</code> 를 부르는 식으로 고른다.</p>
+
+<h3>3-2. MATERIALIZED VIEW 다시 계산 — REFRESH (07장 product_terms)</h3>
+<p>
+  07장 자동완성의 단어 목록 <code>product_terms</code> 는 만든 시점의 값이다. 상품이 바뀌면 <code>REFRESH</code> 해야 새 단어가 후보에 나온다.
+  그냥 <code>REFRESH</code> 는 다시 계산하는 동안 그 MV 를 읽는 쿼리까지 막는다. <code>CONCURRENTLY</code> 는 읽기를 막지 않지만,
+  <strong>WHERE 절 없이 열만으로 만든 UNIQUE 인덱스</strong>가 있어야 한다. 지금의 <code>product_terms</code> 에는 유니크 인덱스가 없어서 바로 실행하면 실패한다 (이 DB 에서 확인).
+</p>
+<pre><code>REFRESH MATERIALIZED VIEW CONCURRENTLY product_terms;
+-- ERROR:  cannot refresh materialized view "public.product_terms" concurrently
+-- HINT:  Create a unique index with no WHERE clause on one or more columns ...
+
+-- ts_stat 은 단어마다 한 행이라 word 가 겹치지 않는다
+CREATE UNIQUE INDEX product_terms_word_key ON product_terms (word);
+REFRESH MATERIALIZED VIEW CONCURRENTLY product_terms;</code></pre>
+<table>
+  <thead><tr><th></th><th>REFRESH</th><th>REFRESH CONCURRENTLY</th></tr></thead>
+  <tbody>
+    <tr><td>장점</td><td>새로 통째로 계산해 단순하고 보통 더 빠르다</td><td>계산하는 동안에도 자동완성이 계속 동작한다</td></tr>
+    <tr><td>대가</td><td>그동안 MV 를 읽는 쿼리가 기다린다</td><td>유니크 인덱스가 필요하고, 이전 값과 비교해 바뀐 행만 고치느라 더 오래 걸릴 수 있다</td></tr>
+  </tbody>
+</table>
+
+<h3>3-3. ANALYZE / autovacuum</h3>
+<p>
+  autovacuum 은 바뀐 행이 일정량(기본 50행 + 테이블의 10%)을 넘으면 자동으로 ANALYZE 하고, 지운·고친 행의 빈자리를 정리한다(VACUUM).
+  VACUUM 은 3-1 의 GIN 대기 목록도 옮긴다. 보통은 autovacuum 에 맡기면 되지만, <strong>대량 적재 직후</strong>에는 다음 자동 실행을 기다리지 말고 직접 실행한다 — 그 사이 플래너가 낡은 통계로 계획을 세운다 (2-5).
+</p>
+<pre><code>SHOW autovacuum_analyze_scale_factor;   -- 0.1 (10%)
+VACUUM (ANALYZE) products_big;
+SELECT last_analyze, last_autoanalyze, last_vacuum, last_autovacuum
+FROM pg_stat_user_tables WHERE relname = 'products_big';</code></pre>
+
+<h3>3-4. 인덱스 다시 만들기 — REINDEX CONCURRENTLY</h3>
+<p>
+  UPDATE·DELETE 가 많이 쌓이면 인덱스에 빈 공간이 늘어 크기가 커질 수 있다. 2-5 의 크기를 주기적으로 보고, 처음 만들었을 때보다 많이 커졌으면 다시 만든다.
+  <code>REINDEX ... CONCURRENTLY</code>(PostgreSQL 12 이상)는 새 인덱스를 옆에 만들고 바꿔 끼워 쓰기를 막지 않는다.
+  <code>CREATE INDEX CONCURRENTLY</code> 처럼 <strong>트랜잭션 블록 안에서는 실행할 수 없다</strong> (이 DB 에서 확인). 중간에 실패하면 이름 끝이 <code>_ccnew</code> 인 INVALID 인덱스가 남으므로 지운다.
+</p>
+<pre><code>REINDEX INDEX CONCURRENTLY products_big_search_vector_idx;
+-- 남은 INVALID 인덱스 찾기
+SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;</code></pre>
+
+<h3>3-5. 사전을 바꾼 뒤 다시 색인 (07장 search_vector_syn)</h3>
+<p>
+  tsvector 는 <strong>쓸 때의 사전</strong>으로 계산해 저장한다. 07장의 동의어 사전(<code>ko_synonym.syn</code>)을 바꿔도 이미 저장된 <code>search_vector_syn</code> 값은 그대로다.
+  검색어만 새 사전으로 바뀌어 색인과 어긋나므로, 사전을 바꾸면 이미지를 다시 빌드하고 07장 SQL 을 다시 실행해 컬럼과 인덱스를 다시 만든다 (07장 ③).
+  이 장의 <code>products_big</code> 은 동의어 컬럼을 쓰지 않으므로 영향이 없다.
+</p>
+
+<h3>3-6. 대량 적재 순서 (8-1 ~ 8-3)</h3>
+<ol>
+  <li>검색 인덱스를 지운다 (기본 키는 남긴다) — 8-2 의 <code>DROP INDEX</code></li>
+  <li>데이터를 넣는다 — 8-1 의 INSERT (100만 건 약 11~14초)</li>
+  <li>세션에서 <code>maintenance_work_mem</code> 을 올리고 인덱스를 만든다 — 8-3</li>
+  <li><code>VACUUM (ANALYZE)</code> 로 통계를 만든다 — 8-1</li>
+</ol>
+<p class="callout warn">인덱스를 지운 동안에는 검색이 Seq Scan 이 된다 (2-2). 서비스 중인 테이블이면 한가한 시간에 하거나, 새 테이블에 적재·색인한 뒤 이름을 바꿔 끼우는 방식을 쓴다. 기존 인덱스를 두고 넣으면 검색은 계속 빠르지만 적재가 느려진다.</p>
+
+<h3>정기 작업 체크리스트와 스케줄링</h3>
+<table>
+  <thead><tr><th>작업</th><th>언제</th><th>명령</th></tr></thead>
+  <tbody>
+    <tr><td>GIN 대기 목록 정리</td><td>쓰기가 몰린 뒤 · 한가할 때</td><td><code>gin_clean_pending_list()</code></td></tr>
+    <tr><td>MV 다시 계산</td><td>상품이 바뀐 뒤 (예: 하루 한 번)</td><td><code>REFRESH … CONCURRENTLY</code></td></tr>
+    <tr><td>통계 갱신</td><td>대량 적재·삭제 직후</td><td><code>VACUUM (ANALYZE)</code></td></tr>
+    <tr><td>인덱스 크기 확인</td><td>주기적으로</td><td><code>pg_stat_user_indexes</code></td></tr>
+    <tr><td>인덱스 다시 만들기</td><td>크기가 많이 커졌을 때</td><td><code>REINDEX … CONCURRENTLY</code></td></tr>
+    <tr><td>동의어 컬럼 재생성</td><td>사전 파일을 바꾼 뒤</td><td>07장 SQL 재실행</td></tr>
+  </tbody>
+</table>
+<p>
+  <strong>스케줄링</strong>: DB 안에서 돌리려면 <code>pg_cron</code> 확장을 쓴다 (이 저장소의 이미지에는 설치되어 있지 않다). DB 밖에서는 OS 의 cron 이나 작업 스케줄러가 <code>psql -c "…"</code> 를 부른다.
+</p>
+<pre><code>-- pg_cron (설치한 경우): 매일 03:00 에 단어 목록 다시 계산
+SELECT cron.schedule('refresh-terms', '0 3 * * *',
+  'REFRESH MATERIALIZED VIEW CONCURRENTLY product_terms');
+
+# 외부 cron (예: 리눅스 crontab)
+0 3 * * * psql -U search -d search_guide \
+  -c "REFRESH MATERIALIZED VIEW CONCURRENTLY product_terms"</code></pre>
+<p class="callout">쓰기가 매우 많아 행마다 인덱스를 고치는 비용이 문제가 되거나, 검색을 DB 와 따로 늘려야 하면 검색을 별도 검색엔진으로 나누는 것을 검토한다. 대신 그림 8-5 의 지연과 동기화를 관리해야 한다 — 비교는 09장(작성 예정)에서 다룬다.</p>
+
+<h2><span class="step-no">④</span>실행할 SQL</h2>
+<p>파일 전체: <code>db/chapters/08_perf.sql</code>. 여러 번 실행해도 된다 — 데이터는 <code>products_big</code> 이 비어 있을 때만 만들고, 인덱스는 8-2 에서 지우고 8-3 에서 다시 만든다.</p>
+<pre><code>docker compose exec db psql -U search -d search_guide -f /chapters/08_perf.sql</code></pre>
+<p class="callout warn"><strong>처음 실행은 약 1~2분</strong> 걸린다 (100만 건 INSERT 약 11~14초, <code>VACUUM (ANALYZE)</code> 약 30초, 인덱스 5개, 인덱스 없는 쿼리들). <strong>DB 가 약 1 GB 늘어난다</strong> (177 MB → 1,217 MB). 다시 실행하면 데이터 생성을 건너뛰고, DB 크기는 그대로다.
+Git Bash 에서는 <code>MSYS_NO_PATHCONV=1 docker compose exec ...</code> 처럼 앞에 붙인다 (00장 참고).</p>
+<p>실행 결과에서 볼 곳:</p>
+<pre class="out"><code>== 8-2. 인덱스 전: 100만 건 Seq Scan ==
+ Limit (actual time=1.302..91.278 rows=10.00 loops=1)
+   Buffers: shared hit=14854 read=44569
+   -&gt;  Gather (actual time=1.301..91.274 rows=10.00 loops=1)
+         <span class="hl">Workers Launched: 2</span>
+         -&gt;  <span class="hl">Parallel Seq Scan on products_big</span> (actual time=6.172..51.727 rows=3.33 loops=3)
+               Filter: (name ~~ '무선 이어폰 K-1%'::text)
+               Rows Removed by Filter: 333330
+ Execution Time: <span class="hl">91.290 ms</span>
+
+NOTICE:  PGroonga 인덱스 없음: 5초 안에 끝나지 않아 중단했다 (canceling statement due to statement timeout)
+
+== 8-4. 인덱스 후: 같은 쿼리 ==
+ Limit (actual time=0.052..0.116 rows=10.00 loops=1)
+   Buffers: shared hit=5 read=8
+   -&gt;  <span class="hl">Index Scan using products_big_name_pattern_idx</span> on products_big
+         Index Cond: ((name ~&gt;=~ '무선 이어폰 K-1'::text) AND (name ~&lt;~ '무선 이어폰 K-2'::text))
+ Execution Time: <span class="hl">0.309 ms</span>
+
+== 8-5. 많이 일치할 때: id 순 vs 순위 순 ==
+   -&gt;  Sort (actual time=189.656..189.657 rows=20.00 loops=1)
+         Sort Method: <span class="hl">top-N heapsort</span>  Memory: 26kB
+         -&gt;  Bitmap Heap Scan on products_big (actual time=12.922..181.468 <span class="hl">rows=50257.00</span> loops=1)
+               Heap Blocks: exact=34544
+ Execution Time: 190.248 ms</code></pre>
+<p class="callout">위 실행 계획은 읽기 쉽도록 <code>cost=…</code>·Planning 부분을 줄였다. 시간(ms)은 실행할 때마다 다르다 — 위 값은 이 장을 쓰며 한 번 더 실행한 결과다.</p>
+
+<h2><span class="step-no">⑤</span>화면에서 해보기</h2>
+<p class="callout">링크는 앱(<code>pnpm dev</code>, <code>localhost:3000</code>)이 실행 중이어야 열린다. 가이드를 파일로 열었을 때도 같다. 08장 SQL 을 실행하기 전이면 화면 위에 실행 안내가 나온다.</p>
+<ul class="try">
+  <li><a href="http://localhost:3000/bench">/bench 미션으로 배우기</a> — 미션 5개를 [실행하기] 로 따라 하며 방식마다 "인덱스 사용 / 인덱스 끔" 의 시간·scan·Buffers·건수를 비교한다 (그림 8-2, 8-4).</li>
+  <li><a href="http://localhost:3000/bench?view=free">/bench 자유 검색</a> — 검색어와 방식을 골라 [측정]. 한 번에 한 방식만 두 번 실행한다. 인덱스 끔이 15초를 넘으면 "시간 초과" 로 표시된다.</li>
+  <li><a href="http://localhost:3000/bench?view=free&amp;q=%ED%95%98%EB%8A%98%EC%83%81%EC%82%AC%EC%97%90%EC%84%9C%20%EB%A7%8C%EB%93%A0%20%EB%AC%B4%EC%84%A0%20%EC%9D%B4%EC%96%B4%ED%8F%B0%20%EC%A0%9C%ED%92%88%EC%9E%85%EB%8B%88%EB%8B%A4.%20%EB%B0%B0%ED%84%B0%EB%A6%AC%EA%B0%80&amp;method=bigm">자유 검색 · pg_bigm 긴 검색어</a> — 약 2.2~2.6배뿐인 경우를 직접 본다. 화면 아래 인덱스 표에서 크기·생성 시간도 확인한다 (그림 8-3).</li>
+</ul>
+
+<h2><span class="step-no">⑥</span>정리 — 어떤 상황에 무엇을</h2>
+<table>
+  <thead><tr><th>상황</th><th>쓰는 것</th><th>주의</th></tr></thead>
+  <tbody>
+    <tr><td>앞부분이 정해진 검색</td><td>B-tree <code>text_pattern_ops</code></td><td>가장 작고 빠름 · 앞부분만</td></tr>
+    <tr><td>부분 일치 · 오타 허용</td><td>trgm GIN (03장)</td><td>짧은 검색어는 후보가 많다</td></tr>
+    <tr><td>단어 검색 · 순위</td><td>FTS GIN (04·05장)</td><td>일치가 많으면 순위 비용</td></tr>
+    <tr><td>한국어 부분 일치</td><td>pg_bigm GIN (06장)</td><td>긴 검색어는 이득이 작다</td></tr>
+    <tr><td>한국어 · 쿼리 문법</td><td>PGroonga (06장)</td><td>인덱스 필수 · 390 MB</td></tr>
+    <tr><td>인덱스를 대량으로 만들 때</td><td>세션 <code>maintenance_work_mem</code> ↑</td><td>동시 생성 시 메모리</td></tr>
+    <tr><td>서비스 중 인덱스 추가</td><td><code>CREATE INDEX CONCURRENTLY</code></td><td>트랜잭션 밖 · INVALID 확인</td></tr>
+    <tr><td>대량 적재 직후</td><td><code>VACUUM (ANALYZE)</code></td><td>description 통계가 오래 걸림</td></tr>
+    <tr><td>쓰기가 매우 많을 때</td><td>GIN 대기 목록 조정 / 검색엔진 분리</td><td>검색 속도 · 지연과 동기화</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>100만 건에서 인덱스는 일치가 적은 검색을 수십~수백 배 빠르게 한다. 대신 크기·생성 시간·쓰기 비용을 내고, 일치가 많은 순위 정렬처럼 줄여 주지 못하는 비용도 있다.</li>
+  <li>PostgreSQL 의 인덱스는 COMMIT 즉시 반영되어 정기 색인이 없다. 대신 대기 목록·MV·통계·인덱스 크기를 정기적으로 챙긴다.</li>
+  <li>다음 단계(09장, 작성 예정): PostgreSQL 검색과 별도 검색엔진의 비교와 선택.</li>
+</ul>
+
+<nav class="nav nav-bottom">
+  <a href="00-setup.html">목차 (00장)</a>
+  <a href="07-features.html">← 이전: 07. 실무 기능</a>
+  <span class="disabled">다음: 09. 검색엔진 비교와 선택 (작성 예정)</span>
+</nav>
+</main>
+</body>
+</html>

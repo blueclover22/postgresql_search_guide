@@ -127,6 +127,12 @@ export default function Home() {
             — 같은 페이지를 OFFSET 과 keyset 으로 열어 읽은 행 수·시간·EXPLAIN 을 비교한다.
           </li>
         </ul>
+        <p>
+          <Link href="/bench" className="text-blue-600 underline dark:text-blue-400">
+            성능 비교 (08장)
+          </Link>{" "}
+          — 100만 건(products_big)에서 방식별로 ‘인덱스 사용 / 인덱스 끔’ 시간을 잰다. 08장 SQL 을 먼저 실행해야 한다.
+        </p>
       </section>
     </main>
   );
