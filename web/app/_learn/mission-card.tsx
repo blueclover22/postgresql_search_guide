@@ -1,11 +1,14 @@
 import Link, { type LinkProps } from "next/link";
+import type { ReactNode } from "react";
 
-// 미션 하나 = 할 일 · 실행 파라미터 · 볼 것 · 왜
+// 미션 하나 = 할 일 · 실행 파라미터 · 볼 것 · 왜 (+ 다른 방식과 비교)
 export type Mission = {
   task: string;
   params: Record<string, string>;
   look: string;
   why: string;
+  // 같은 검색을 다른 방식으로 했을 때와 비교한 정리 (실행 후에만 보인다)
+  contrast?: string;
 };
 
 type Query = Record<string, string>;
@@ -16,7 +19,7 @@ export function parseMission(value: string, count: number): number {
   return n >= 1 && n <= count ? n : 1;
 }
 
-function sameParams(a: Query, b: Query): boolean {
+export function sameParams(a: Query, b: Query): boolean {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
@@ -29,11 +32,14 @@ export function MissionCard({
   current,
   params,
   href,
+  doneExtra,
 }: {
   missions: Mission[];
   current: number;
   params: Query;
   href: (query: Query) => LinkProps["href"];
+  // 실행한 뒤 카드 안에 함께 보여 줄 내용 (예: 방식별 결과 표)
+  doneExtra?: ReactNode;
 }) {
   const mission = missions[current - 1];
   const done = sameParams(mission.params, params);
@@ -62,9 +68,17 @@ export function MissionCard({
         <strong>볼 것:</strong> {mission.look}
       </p>
       {done && (
-        <p className="rounded border border-green-600 bg-background p-2" data-testid="mission-done">
-          <strong>✅ 실행했다</strong> — 왜: {mission.why}
-        </p>
+        <div className="space-y-3 rounded border border-green-600 bg-background p-3" data-testid="mission-done">
+          <p>
+            <strong>✅ 실행했다</strong> — 왜: {mission.why}
+          </p>
+          {mission.contrast && (
+            <p data-testid="mission-contrast">
+              <strong>다른 방식과 비교:</strong> {mission.contrast}
+            </p>
+          )}
+          {doneExtra}
+        </div>
       )}
       <nav aria-label="미션 이동" className="flex items-center gap-3">
         {current > 1 ? (

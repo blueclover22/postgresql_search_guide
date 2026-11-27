@@ -20,7 +20,7 @@ import {
   type Target,
 } from "@/lib/queries";
 import { LearnBlock, LearnMore } from "@/app/_learn/learn-block";
-import { MissionCard, parseMission, type Mission } from "@/app/_learn/mission-card";
+import { MissionCard, parseMission, sameParams, type Mission } from "@/app/_learn/mission-card";
 import { parseView, ViewTabs } from "@/app/_learn/view-tabs";
 
 const MAX_QUERY_LENGTH = 100;
@@ -64,36 +64,48 @@ const MISSIONS: Mission[] = [
     params: { q: "검색", mode: "ilike", target: "articles" },
     look: "① 결과의 body 를 훑어보자. '검색' 이 단어로 쓰인 글뿐 아니라 '검색은'·'검색을'(12건), '검색엔진'(4건)처럼 다른 말과 붙은 글까지 모두 나온다 (실제 28건, 표는 20건까지).",
     why: "ILIKE 는 '%검색%' 글자 패턴이라 글자만 들어 있으면 찾는다. 장점: 빠뜨리는 글이 거의 없다. 대가: 순서가 id 순이라 중요한 글이 위로 오지 않고, ③ EXPLAIN 처럼 표 전체를 훑는다(Seq Scan).",
+    contrast:
+      "ILIKE·pg_trgm·pg_bigm·PGroonga 는 모두 20건(상한)으로 넓게 찾고, FTS·FTS+순위만 11건이다. ILIKE 의 강점은 확장·인덱스 준비 없이 바로 쓸 수 있다는 것이다. 같은 넓이로 찾으면서 인덱스와 score 정렬까지 되는 방식은 pg_bigm·PGroonga 이고, 단어로 쓰인 글만 정확히 고르려면 FTS 를 쓴다.",
   },
   {
     task: "같은 '검색' 을 FTS 로 검색해 보자.",
     params: { q: "검색", mode: "fts", target: "articles" },
     look: "11건 — '검색' 이 띄어쓰기로 떨어진 하나의 단어로 쓰인 글만 남는다. 빠진 글은 '검색은'·'검색엔진' 처럼 붙여 쓴 글이다.",
     why: "FTS 는 글을 단어 목록(tsvector)으로 바꿔 단어끼리 비교한다. 장점: 단어 단위라 엉뚱한 일치가 없고, GIN 인덱스와 순위(ts_rank, 05장)를 쓸 수 있다. 대가: 한국어는 조사가 단어에 붙어 있어 같은 뜻의 글을 놓친다 — 다음 미션에서 확인한다.",
+    contrast:
+      "넓게 찾는 4방식(ILIKE·pg_trgm·pg_bigm·PGroonga, 20건 이상)과 달리 '검색' 이 단어로 쓰인 11건만 고른다. 잡음이 가장 적은 것이 FTS 의 효과다. FTS+순위는 같은 11건을 제목 가중치 순으로 정렬해 준다. 대신 조사가 붙은 글은 pg_bigm·PGroonga 처럼 부분 일치로 찾는 방식만 찾는다.",
   },
   {
     task: "조사를 붙인 '검색은' 을 FTS 로 검색해 보자.",
     params: { q: "검색은", mode: "fts", target: "articles" },
     look: "2건 — 사람이 보기엔 '검색' 과 같은 뜻인데, 미션 2 의 11건을 대부분 놓친다.",
     why: "simple 설정은 조사를 떼지 않아 '검색은' 을 통째로 다른 단어로 본다. 이것이 한국어 FTS 의 가장 큰 한계다. 06장의 pg_bigm·PGroonga 가 이 문제를 다른 방법으로 푼다 (미션 5).",
+    contrast:
+      "조사를 붙여 넣으면 ILIKE·FTS·pg_bigm·PGroonga 가 모두 2건이다. 어느 방식이든 '검색은' 이라는 글자 그대로만 찾는다. pg_trgm 만 20건 이상을 찾는데, 3글자 조각이 '검색' 과 충분히 겹쳐 비슷한 단어로 보기 때문이다(넓지만 잡음도 섞인다). 그래서 한국어에서는 검색어에서 조사를 빼는 것이 어느 방식보다 효과가 크다 (미션 5).",
   },
   {
     task: "오타 '포스트그래스' 를 pg_trgm 으로 검색해 보자.",
     params: { q: "포스트그래스", mode: "trgm", target: "articles" },
     look: "오타인데도 3건을 찾는다 — 본문의 '포스트그레스' 를 비슷한 단어로 알아본다 (ILIKE 는 1건).",
     why: "pg_trgm 은 문자열을 3글자 조각으로 잘라 겹치는 비율을 본다 (문턱값 0.5). 장점: 오타를 허용한다. 대가: 비슷하기만 하면 걸리므로 문턱값이 낮으면 엉뚱한 결과가 섞인다.",
+    contrast:
+      "오타를 그대로 넣으면 FTS·FTS+순위는 0건이다. ILIKE·pg_bigm·PGroonga 는 그 글자가 그대로 있는 1건만 찾는다. 비슷한 '포스트그레스' 글까지 3건을 찾는 것은 pg_trgm 뿐이다. 오타 허용이 pg_trgm 만의 효과이고, 07장의 오타 교정(혹시 ○○?)도 이 원리를 쓴다.",
   },
   {
     task: "한국어 해법: 조사를 빼고 줄기 '검색' 만 pg_bigm 으로 검색해 보자.",
     params: { q: "검색", mode: "bigm", target: "articles" },
     look: "ILIKE 처럼 '검색은'·'검색엔진' 글까지 다시 찾는다. 그리고 score(제목과 검색어가 비슷한 정도) 순이라 '정규 표현식 검색'·'검색 결과 순위 매기기' 처럼 제목에 '검색' 이 들어간 글이 위로 온다.",
     why: "pg_bigm 은 2글자 조각 인덱스로 LIKE '%검색%' 를 처리한다. 한국어는 조사를 떼려 하지 말고 줄기만 넣어 부분 일치로 찾는 것이 실용적인 해법이다. 장점: 2글자 단어도 인덱스로 찾고 정렬 기준이 생긴다. 대가: 부분 일치라 넓게 찾는 성질은 ILIKE 와 같다 (06장). 120건짜리 작은 표라 EXPLAIN 은 Seq Scan 일 수 있고, 인덱스 효과는 products 에서 본다.",
+    contrast:
+      "ILIKE 와 같은 넓이(20건 이상)로 찾는다. 그런데 ILIKE 는 id 순이고, pg_bigm 은 score 순이라 관련 있는 글이 위로 온다. 조사 붙은 글을 놓치는 FTS(11건)보다 한국어에 강하다. PGroonga 도 같은 넓이에 score 정렬이 되고, 검색 문법(OR, -제외)까지 지원한다. 둘 다 06장 인덱스를 쓴다.",
   },
   {
     task: "'검색' 으로 전체 방식 비교를 실행해 보자.",
     params: { q: "검색", mode: "fts", target: "articles", compare: "1" },
     look: "④ 방식 비교 표에서 건수·실행 시간·scan 방식을 함께 보자. 넓게 찾는 방식(ILIKE·pg_trgm·pg_bigm·PGroonga, 20건 상한)과 좁고 정확하게 찾는 방식(FTS·FTS+순위, 11건)으로 나뉜다.",
     why: "건수는 '얼마나 넓게 찾나' 일 뿐 품질 점수가 아니다. 놓치지 않기, 엉뚱한 글 안 섞기, 순위, 속도 사이에서 용도에 맞게 고른다. 실무에서는 순위가 있는 방식(FTS+순위, PGroonga)에 자동완성·오타 교정·동의어(07장)를 더해 단점을 메운다.",
+    contrast:
+      "용도별로 정리하면 이렇다. 정확한 단어 검색과 순위가 필요하면 FTS+순위, 한국어 부분 일치와 정렬이 필요하면 pg_bigm·PGroonga, 오타 허용이 필요하면 pg_trgm, 인덱스 없이 잠깐 쓸 때는 ILIKE 다. 실무에서는 하나로 정하기보다 07장 기능(자동완성·오타 교정·동의어)을 더해 약점을 메운다.",
   },
 ];
 
@@ -651,6 +663,50 @@ function Recommended({ q, mode, target, keep }: { q: string; mode: Mode; target:
   );
 }
 
+// 미션 카드 안의 방식별 결과 표 — 같은 검색어를 6방식으로 실행한 건수·시간·scan
+function MissionModeTable({ runs, mode }: { runs: ModeRun[]; mode: Mode }) {
+  return (
+    <div className="space-y-1">
+      <p>
+        <strong>같은 검색어를 방식별로 실행하면</strong> <span className={help}>(건수는 최대 20건)</span>
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse" data-testid="mission-modes">
+          <thead>
+            <tr>
+              <th className={cell}>방식</th>
+              <th className={cell}>건수</th>
+              <th className={cell}>시간</th>
+              <th className={cell}>scan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((r) => (
+              <tr key={r.mode} className={r.mode === mode ? `${selected} font-medium` : ""}>
+                <td className={cell}>
+                  {MODE_LABELS[r.mode]}
+                  {r.mode === mode && <span className="ml-1 text-xs">(이 미션)</span>}
+                </td>
+                {r.result ? (
+                  <>
+                    <td className={cell}>{r.result.rows.length}건</td>
+                    <td className={cell}>{r.result.elapsedMs.toFixed(1)} ms</td>
+                    <td className={`${cell} font-mono text-xs`}>{extractScans(r.result.plan).join(", ")}</td>
+                  </>
+                ) : (
+                  <td className={cell} colSpan={3}>
+                    오류
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function RunCompare({
   runs,
   mode,
@@ -944,7 +1000,11 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
   // 미션 실행 여부를 판단할 현재 파라미터 (compare 는 켜졌을 때만 넣는다)
   const current: Keep = { q, mode, target, ...(compare ? { compare: "1" } : {}) };
 
+  const mission = MISSIONS[missionNumber - 1];
+  const missionDone = !free && sameParams(mission.params, current);
+
   let notice: ReactNode = null;
+  let missionRuns: ModeRun[] | null = null;
   let runs: ModeRun[] | null = null;
   let run: ModeRun | null = null;
   if (q.length === 0) {
@@ -953,8 +1013,11 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
     notice = <p className="text-sm">검색어는 {MAX_QUERY_LENGTH}자 이하로 입력하세요.</p>;
   } else {
     // 비교가 켜져 있으면 6방식을 모두 실행하고, 상세 결과는 선택한 방식의 실행 결과를 그대로 쓴다
+    // 미션을 실행한 경우(비교 미션 제외)에도 6방식을 실행해 미션 카드에서 방식별 결과를 보여 준다
     runs = compare ? await runAllModes(target, q) : null;
-    run = runs ? runs.find((r) => r.mode === mode)! : await runSelectedMode(mode, def, q);
+    missionRuns = missionDone && !compare ? await runAllModes(target, q) : null;
+    const all = runs ?? missionRuns;
+    run = all ? all.find((r) => r.mode === mode)! : await runSelectedMode(mode, def, q);
   }
 
   let tableInfo: Record<Target, TableInfo> | null = null;
@@ -974,6 +1037,7 @@ async function Playground({ searchParams }: { searchParams: Promise<SearchParams
           current={missionNumber}
           params={current}
           href={(query) => ({ pathname: "/playground", query })}
+          doneExtra={missionRuns && <MissionModeTable runs={missionRuns} mode={mode} />}
         />
       )}
 
