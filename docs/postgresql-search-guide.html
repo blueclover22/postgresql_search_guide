@@ -580,6 +580,19 @@ ul.try li a {
   color: var(--muted);
 }
 
+/* 좁은 화면: 긴 URL·코드가 본문을 밀어내지 않게 하고, 넓은 표는 표 안에서만 옆으로 민다 */
+main a,
+main code {
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 700px) {
+  table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
 
 /* ── 통합본 레이아웃: 왼쪽 고정 목차 + 본문 ── */
 .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); }

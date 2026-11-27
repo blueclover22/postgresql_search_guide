@@ -572,3 +572,16 @@ ul.try li a {
 .cards small {
   color: var(--muted);
 }
+
+/* 좁은 화면: 긴 URL·코드가 본문을 밀어내지 않게 하고, 넓은 표는 표 안에서만 옆으로 민다 */
+main a,
+main code {
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 700px) {
+  table {
+    display: block;
+    overflow-x: auto;
+  }
+}
